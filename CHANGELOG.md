@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Add 21 chat and image models across OpenAI, Anthropic, Gemini, Kimi, Grok, and Z.ai.
+
+### Changed
+
+- Move the Gemini chat default to 3.8 Flash and the Gemini and Grok image defaults to Nano Banana 2.1 and Grok Imagine Image 2.0.
+
 ## [0.5.56] - 2026-10-28
 
 ### Added

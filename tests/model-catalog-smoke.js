@@ -42,8 +42,8 @@ function service(fetch, storage = new MemoryStorage()) {
 function ok(data, etag = '"updated-catalog"') { return { status: 200, text: JSON.stringify(data), headers: { etag } }; }
 
 equal(BUNDLED_CATALOG.data.providers.length, 7, 'Provider count changed');
-equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.models.length, 0), 27, 'Chat model count changed');
-equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.imageModels.length, 0), 7, 'Image model count changed');
+equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.models.length, 0), 43, 'Chat model count changed');
+equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.imageModels.length, 0), 9, 'Image model count changed');
 equal(BUNDLED_CATALOG.getModel('kimi', 'kimi-k3').thinking.maxOutputTokensParameter,
     'max_completion_tokens', 'Kimi output token parameter was lost');
 equal(BUNDLED_CATALOG.getModel('anthropic', 'claude-haiku-4-5').thinking.budgets,
@@ -63,7 +63,7 @@ for (const mutate of [
     data => { provider(data).baseUrl = 'https://example.invalid'; },
     data => { provider(data).aliases = { a: 'b', b: 'a' }; },
     data => { provider(data).models[0].thinking.defaultLevel = 'invalid'; },
-    data => { provider(data).models[0].thinking.alwaysOn = true; },
+    data => { const thinking = provider(data).models[0].thinking; thinking.alwaysOn = true; thinking.levels.push('off'); },
     data => { provider(data).models[0].thinking.api = 'anthropic-adaptive'; },
     data => { provider(data).models[0].thinking.levels.push('minimal'); },
     data => { provider(data).modelDefaults.nativeSearch.tools = ['code_interpreter']; },
@@ -74,9 +74,7 @@ for (const mutate of [
     data => { provider(data).models[0].thinking = JSON.parse('{"api":"openai-responses","levels":["low"],"__proto__":{}}'); },
 ]) rejects(() => snapshot(catalog(BASE_REVISION + 1, mutate)), 'Invalid or incompatible catalog was accepted');
 
-// Every pre-migration field is checked against a fixture captured before constants
-// were removed. Explicitly migrate the two retired Flash entries below; all
-// remaining field expectations stay independent of the catalog/resolver.
+// Check retained fields against the fixture captured before the catalog migration.
 const fixtureFile = Gio.File.new_for_uri(import.meta.url).get_parent().resolve_relative_path('fixtures/model-catalog-baseline.json');
 const [, baselineBytes] = fixtureFile.load_contents(null);
 const baseline = JSON.parse(new TextDecoder().decode(baselineBytes));
@@ -88,6 +86,18 @@ for (const model of baseline.find(item => item.id === 'deepseek').models) {
     }
 }
 const defaults = new ProviderConfigStore(undefined, { settings: null, apiKeyStore: new MemoryApiKeyStore(), envLookup: () => '' });
+for (const [providerId, key, oldId, newId] of [
+    ['gemini', 'defaultModelId', 'gemini-3.7-flash', 'gemini-3.8-flash'],
+    ['gemini', 'defaultImageModelId', 'gemini-3.1-flash-image', 'gemini-nano-banana-2.1'],
+    ['grok', 'defaultImageModelId', 'grok-imagine-image-quality', 'grok-imagine-image-2.0'],
+]) {
+    const image = key === 'defaultImageModelId';
+    const modelsKey = image ? 'imageModels' : 'models';
+    const original = baseline.find(item => item.id === providerId);
+    equal(BUNDLED_CATALOG.normalizeId(providerId, oldId, image), newId, 'Saved model migration changed');
+    original[key] = newId;
+    original[modelsKey] = original[modelsKey].filter(model => model.id !== oldId);
+}
 for (const oldProvider of baseline) {
     const current = defaults.getProvider(oldProvider.id);
     for (const [key, expected] of Object.entries(oldProvider)) {
@@ -241,9 +251,10 @@ const nextData = catalog(BASE_REVISION + 1, data => {
     const openai = provider(data);
     openai.defaultModelId = 'new-model';
     openai.models.push({ id: 'new-model', name: 'New model', thinking: false, contextWindowTokens: 90000 });
-    openai.models[0].thinking.levels = ['low', 'high'];
-    openai.models[0].maxOutputTokens = 64000;
-    openai.models[0].parameters = { temperature: { support: 'supported', runtime: true, type: 'number', minimum: 0, maximum: 1, default: 0.4 } };
+    const model = openai.models.find(item => item.id === 'gpt-5.6-sol');
+    model.thinking.levels = ['low', 'high'];
+    model.maxOutputTokens = 64000;
+    model.parameters = { temperature: { support: 'supported', runtime: true, type: 'number', minimum: 0, maximum: 1, default: 0.4 } };
     provider(data, 'kimi').defaultModelId = 'kimi-k2.6';
 });
 store.applyCatalog(snapshot(nextData));
@@ -257,11 +268,12 @@ assert(oldRequest.resolve('openai', 'gpt-5.6-sol').model.maxOutputTokens === 128
 assert(store.resolve('openai', 'gpt-5.6-sol').model.maxOutputTokens === 64000, 'New turn did not receive updated limit');
 const removed = clone(nextData);
 removed.revision = BASE_REVISION + 2;
-provider(removed).models[0].status = 'retired';
+const retiredModel = provider(removed).models.find(item => item.id === 'gpt-5.6-sol');
+retiredModel.status = 'retired';
 delete provider(removed).aliases['gpt-5.6'];
 store.applyCatalog(snapshot(removed));
 rejects(() => store.assertModelAvailable('openai', 'gpt-5.6-sol'), 'Retired selection silently fell back');
-provider(removed).models[0].replacementId = 'gpt-5.6-terra';
+retiredModel.replacementId = 'gpt-5.6-terra';
 store.applyCatalog(snapshot(removed));
 store.assertModelAvailable('openai', 'gpt-5.6-sol');
 assert(store.resolve('openai', 'gpt-5.6-sol').model.id === 'gpt-5.6-terra', 'Declared replacement was not applied');
@@ -289,6 +301,13 @@ await generateImageForProvider({ id: 'zai', name: 'Z.ai', baseUrl: 'https://exam
         saveImage: async () => ({ path: '/tmp/catalog-test-image.png', mimeType: 'image/png' }),
     });
 assert(imageBody.size === '1024x1024', 'Image catalog parameter was dropped');
+await generateImageForProvider(defaults.getProvider('grok'), defaults.getDefaultImageModel('grok'), 'test', {
+    requestJson: async (_url, _headers, body) => { imageBody = body; return { data: [{ b64_json: 'aGVsbG8=' }] }; },
+    saveImage: async () => ({ path: '/tmp/catalog-test-image.png', mimeType: 'image/png' }),
+    apiKey: 'test-key',
+});
+equal(imageBody.model, 'grok-imagine-image-2.0', 'Grok image migration did not change the request model');
+equal(imageBody.quality, 'low', 'Grok image migration did not preserve the retired model’s quality setting');
 
 // Real cache I/O, without writing to the user's installed app or configuration.
 const directory = GLib.dir_make_tmp('cusco-catalog-smoke-XXXXXX');

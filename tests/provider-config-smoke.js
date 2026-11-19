@@ -247,6 +247,10 @@ if (defaultStore.resolve('anthropic', 'claude-haiku-4-5-20251001').model.id !== 
 
 const anthropicProvider = defaultStore.getProvider('anthropic');
 const expectedAnthropicModelIds = [
+    'claude-fable-5-2',
+    'claude-opus-5-5',
+    'claude-sonnet-5-5',
+    'claude-haiku-5-5',
     'claude-fable-5',
     'claude-opus-5',
     'claude-sonnet-5',
@@ -286,15 +290,15 @@ const staleAnthropicStore = new ProviderConfigStore(undefined, {
 });
 
 if (staleAnthropicStore.getProvider('anthropic').models.map((model) => model.id).join(',') !== expectedAnthropicModelIds.join(','))
-    throw new Error('Stale Anthropic settings did not migrate to the current four-model catalog');
+    throw new Error('Stale Anthropic settings did not migrate to the current curated catalog');
 
 if (staleAnthropicStore.getDefaultModel('anthropic').id !== 'claude-sonnet-5')
     throw new Error('Stale Anthropic default should fall back to Claude Sonnet 5');
 
-const gemini37Model = defaultStore.resolve('gemini', 'gemini-3.7-flash').model;
+const gemini38Model = defaultStore.resolve('gemini', 'gemini-3.8-flash').model;
 
-if (gemini37Model.contextWindowTokens !== 1048576 || gemini37Model.maxOutputTokens !== 65536)
-    throw new Error('Gemini 3.7 Flash token limits should match the documented API limits');
+if (gemini38Model.contextWindowTokens !== 1048576 || gemini38Model.maxOutputTokens !== 65536)
+    throw new Error('Gemini 3.8 Flash token limits should match the documented API limits');
 
 if (defaultStore.resolve('gemini', 'gemini-3.6-flash').model.contextWindowTokens !== 1048576)
     throw new Error('Gemini 3.6 Flash context window should match the documented input token limit');
@@ -521,7 +525,7 @@ if (searchOnlyStore.createWebSearchFallbackConfig().apiKey !== 'search-only-key'
 const grokProvider = defaultStore.getProvider('grok');
 
 if (grokProvider.defaultModelId !== 'grok-4.6'
-    || grokProvider.models.map((model) => model.id).join(',') !== 'grok-4.6,grok-4.5,grok-4.3') {
+    || grokProvider.models.map((model) => model.id).join(',') !== 'grok-4.7,grok-4.6,grok-4.5,grok-4.3') {
     throw new Error('Grok 4.6 should lead the supported Grok model catalog');
 }
 
@@ -576,7 +580,7 @@ if (defaultStore.getDefaultModel('zai').id !== 'glm-5.3')
 const zaiModelIds = zaiProvider.models.map((model) => model.id);
 const zaiImageModelIds = zaiProvider.imageModels.map((model) => model.id);
 
-if (zaiModelIds.join(',') !== 'glm-5.3,glm-5.3-flash,glm-5.2,glm-5-turbo')
+if (zaiModelIds.join(',') !== 'glm-5.3,glm-5.3-flash,glm-5.3-flashx,glm-5.3-flashx-legal,glm-5.2,glm-5-turbo')
     throw new Error(`Z.ai model list was not limited to supported GLM models: ${zaiModelIds.join(', ')}`);
 
 if (zaiImageModelIds.join(',') !== 'glm-image')
@@ -650,7 +654,7 @@ if (staleZaiStore.getProvider('zai').defaultModelId !== 'glm-5-turbo')
 if (staleZaiStore.getActiveSelection().model.id !== 'glm-5.2')
     throw new Error('Stale Z.ai active model id was not migrated');
 
-if (staleZaiModelIds.join(',') !== 'glm-5.3,glm-5.3-flash,glm-5.2,glm-5-turbo')
+if (staleZaiModelIds.join(',') !== 'glm-5.3,glm-5.3-flash,glm-5.3-flashx,glm-5.3-flashx-legal,glm-5.2,glm-5-turbo')
     throw new Error(`Unsupported Z.ai models were loaded from persisted settings: ${staleZaiModelIds.join(', ')}`);
 
 const staleZaiImageSettings = new MemorySettings({
@@ -672,14 +676,18 @@ if (staleZaiImageModelIds.join(',') !== 'glm-image')
 
 const geminiProvider = defaultStore.getProvider('gemini');
 const expectedGeminiModelIds = [
-    'gemini-3.7-flash',
+    'gemini-4-carbon',
+    'gemini-4-neon',
+    'gemini-4-hydrogen',
+    'gemini-4-argon',
+    'gemini-3.8-flash',
     'gemini-3.6-flash',
     'gemini-3.5-flash-lite',
     'gemini-3.1-pro-preview',
 ];
 
-if (geminiProvider.defaultModelId !== 'gemini-3.7-flash')
-    throw new Error('Gemini 3.7 Flash should be the built-in Gemini default');
+if (geminiProvider.defaultModelId !== 'gemini-3.8-flash')
+    throw new Error('Gemini 3.8 Flash should be the built-in Gemini default');
 
 if (geminiProvider.models.some((model) => model.id === 'gemini-3.1-pro'))
     throw new Error('Gemini model list still contains stale gemini-3.1-pro id');
@@ -688,16 +696,16 @@ if (!geminiProvider.models.some((model) => model.id === 'gemini-3.1-pro-preview'
     throw new Error('Gemini 3.1 Pro preview model was not configured');
 
 if (geminiProvider.models.map((model) => model.id).join(',') !== expectedGeminiModelIds.join(','))
-    throw new Error(`Gemini model list should only include supported Gemini 3 models: ${geminiProvider.models.map((model) => model.id).join(', ')}`);
+    throw new Error(`Gemini model list should only include the curated Gemini chat models: ${geminiProvider.models.map((model) => model.id).join(', ')}`);
 
 const geminiImageModelIds = geminiProvider.imageModels.map((model) => model.id);
-const expectedGeminiImageModelIds = ['gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-3-pro-image'];
+const expectedGeminiImageModelIds = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image', 'gemini-3-pro-image'];
 
 if (geminiImageModelIds.join(',') !== expectedGeminiImageModelIds.join(','))
     throw new Error(`Gemini image model list should only include supported Gemini image models: ${geminiImageModelIds.join(', ')}`);
 
-if (defaultStore.getDefaultImageModel('gemini').id !== 'gemini-3.1-flash-image')
-    throw new Error('Gemini default image model should be Gemini 3.1 Flash Image');
+if (defaultStore.getDefaultImageModel('gemini').id !== 'gemini-nano-banana-2.1')
+    throw new Error('Gemini default image model should be Nano Banana 2.1');
 
 defaultStore.setDefaultImageSelection('gemini', 'gemini-3-pro-image');
 
@@ -706,10 +714,10 @@ if (defaultStore.getImageGenerationSelection().provider.id !== 'gemini'
     throw new Error('Standalone image generation selection was not updated');
 }
 
-if (defaultStore.getThinkingLevels('gemini', 'gemini-3.7-flash').join(',') !== 'low,medium,high'
-    || defaultStore.getDefaultThinkingLevel('gemini', 'gemini-3.7-flash') !== 'medium'
-    || defaultStore.getDefaultThinkingLevel('gemini', 'gemini-3.7-flash', 'minimal') !== 'medium') {
-    throw new Error('Gemini 3.7 Flash should expose low/medium/high thinking and default to Medium');
+if (defaultStore.getThinkingLevels('gemini', 'gemini-3.8-flash').join(',') !== 'low,medium,high'
+    || defaultStore.getDefaultThinkingLevel('gemini', 'gemini-3.8-flash') !== 'medium'
+    || defaultStore.getDefaultThinkingLevel('gemini', 'gemini-3.8-flash', 'minimal') !== 'medium') {
+    throw new Error('Gemini 3.8 Flash should expose low/medium/high thinking and default to Medium');
 }
 
 if (!defaultStore.getThinkingLevels('gemini', 'gemini-3.6-flash').includes('minimal'))
@@ -771,7 +779,7 @@ if (retainedGemini36Store.getDefaultModel('gemini').id !== 'gemini-3.6-flash'
 const retiredGeminiFlashSettings = new MemorySettings({
     strings: {
         'active-provider': 'gemini',
-        'active-model': 'gemini-3.5-flash',
+        'active-model': 'gemini-3.7-flash',
         'provider-default-models': '{"gemini":"gemini-3.5-flash"}',
     },
     strv: {
@@ -784,11 +792,11 @@ const retiredGeminiFlashStore = new ProviderConfigStore(undefined, {
     envLookup: () => '',
 });
 
-if (retiredGeminiFlashStore.getDefaultModel('gemini').id !== 'gemini-3.7-flash')
-    throw new Error('Retired Gemini 3.5 Flash default was not migrated to Gemini 3.7 Flash');
+if (retiredGeminiFlashStore.getDefaultModel('gemini').id !== 'gemini-3.8-flash')
+    throw new Error('Retired Gemini 3.5 Flash default was not migrated to Gemini 3.8 Flash');
 
-if (retiredGeminiFlashStore.getActiveSelection().model.id !== 'gemini-3.7-flash')
-    throw new Error('Retired Gemini 3.5 Flash selection was not migrated to Gemini 3.7 Flash');
+if (retiredGeminiFlashStore.getActiveSelection().model.id !== 'gemini-3.8-flash')
+    throw new Error('Retired Gemini 3.7 Flash selection was not migrated to Gemini 3.8 Flash');
 
 const staleGeminiImageSettings = new MemorySettings({
     strings: {
@@ -807,12 +815,12 @@ const staleGeminiImageModelIds = staleGeminiImageStore.getProvider('gemini').ima
 if (staleGeminiImageModelIds.includes('gemini-2.5-flash-image'))
     throw new Error('Unsupported Gemini 2.5 image model was loaded from persisted settings');
 
-if (staleGeminiImageStore.getDefaultImageModel('gemini').id !== 'gemini-3.1-flash-image')
+if (staleGeminiImageStore.getDefaultImageModel('gemini').id !== 'gemini-nano-banana-2.1')
     throw new Error('Stale image discovery must retain the current catalog default');
 
 const kimiProvider = defaultStore.getProvider('kimi');
 const kimiModelIds = kimiProvider.models.map((model) => model.id);
-const expectedKimiModelIds = ['kimi-k3.1-pro', 'kimi-k3', 'kimi-k2.7-code', 'kimi-k2.6'];
+const expectedKimiModelIds = ['kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed', 'kimi-k3', 'kimi-k2.7-code', 'kimi-k2.6'];
 
 if (defaultStore.getDefaultModel('kimi').id !== 'kimi-k3')
     throw new Error('Kimi default model should be Kimi K3');

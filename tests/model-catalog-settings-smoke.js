@@ -53,7 +53,7 @@ if (!Gtk.init_check()) {
     const providerRow = find(page, widget => widget instanceof Adw.ExpanderRow && widget.get_title() === 'OpenAI');
     const models = find(providerRow, widget => widget instanceof Adw.ComboRow && widget.get_title() === 'Default model');
     assert(models.get_selected_item().get_string() === 'Catalog UI Model', 'Model dropdown did not refresh after download');
-    models.set_selected(1);
+    models.set_selected(openai.models.findIndex(model => model.id === 'gpt-5.6-terra'));
     assert(store.getProvider('openai').defaultModelId === 'gpt-5.6-terra', 'Selecting a model after refresh used a stale list');
     store.dispose();
     service.stop();

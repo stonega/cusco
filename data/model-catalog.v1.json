@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "revision": 3,
-  "publishedAt": "2026-10-24T02:57:22Z",
+  "revision": 4,
+  "publishedAt": "2026-11-19T10:12:48Z",
   "minAppVersion": "0.5.46",
   "requiredRuntimeFeatures": [
     "model-catalog-v1"
@@ -98,6 +98,120 @@
       "notes": "Migrated from the existing Cusco catalog and docs/user/provider-models.md. Unrecorded parameter support remains unknown; verify official documentation before changing it.",
       "models": [
         {
+          "id": "gpt-6.2-astra",
+          "name": "GPT-6.2 Astra",
+          "description": "Frontier model for demanding reasoning and coding.",
+          "contextWindowTokens": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "openai-responses",
+            "levels": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "summary": "auto",
+            "alwaysOn": true
+          },
+          "sources": [
+            "https://developers.openai.com/api/docs/models/gpt-6.2-astra"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
+          "id": "gpt-6.2-sol",
+          "name": "GPT-6.2 Sol",
+          "description": "General-purpose model for coding and agent workflows.",
+          "contextWindowTokens": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "openai-responses",
+            "levels": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "summary": "auto",
+            "alwaysOn": true
+          },
+          "sources": [
+            "https://developers.openai.com/api/docs/models/gpt-6.2-sol"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
+          "id": "gpt-6.1-terra",
+          "name": "GPT-6.1 Terra",
+          "description": "Efficient model for visual reasoning and writing.",
+          "contextWindowTokens": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "openai-responses",
+            "levels": [
+              "off",
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "summary": "auto",
+            "defaultLevel": "medium"
+          },
+          "sources": [
+            "https://developers.openai.com/api/docs/models/gpt-6.1-terra"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
+          "id": "gpt-6-luna",
+          "name": "GPT-6 Luna",
+          "description": "Efficient model for focused, high-volume tasks.",
+          "contextWindowTokens": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "openai-responses",
+            "levels": [
+              "off",
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "summary": "auto",
+            "defaultLevel": "medium"
+          },
+          "sources": [
+            "https://developers.openai.com/api/docs/models/gpt-6-luna"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
           "id": "gpt-5.6-sol",
           "name": "GPT-5.6 Sol",
           "description": "Frontier model for complex professional work.",
@@ -178,6 +292,26 @@
         }
       ],
       "imageModels": [
+        {
+          "id": "gpt-image-2.6-sunburst",
+          "name": "GPT Image 2.6 Sunburst",
+          "description": "Image generation and editing for detailed visual work.",
+          "sources": [
+            "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst",
+            "https://developers.openai.com/api/reference/resources/images/methods/generate"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
+          "id": "gpt-image-2.6-flare",
+          "name": "GPT Image 2.6 Flare",
+          "description": "Image generation and editing for fast iteration.",
+          "sources": [
+            "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
+            "https://developers.openai.com/api/reference/resources/images/methods/generate"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
         {
           "id": "gpt-image-2",
           "name": "GPT Image 2",
@@ -299,6 +433,117 @@
       "notes": "Migrated from the existing Cusco catalog and docs/user/provider-models.md. Unrecorded parameter support remains unknown; verify official documentation before changing it.",
       "models": [
         {
+          "id": "claude-fable-5-2",
+          "name": "Claude Fable 5.2",
+          "description": "Frontier model for demanding reasoning and long-running agents.",
+          "contextWindowTokens": 1000000,
+          "maxOutputTokens": 128000,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "anthropic-adaptive",
+            "levels": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "defaultLevel": "high",
+            "display": "summarized",
+            "alwaysOn": true
+          },
+          "sources": [
+            "https://platform.claude.com/docs/en/models/fable-5-2/overview",
+            "https://platform.claude.com/docs/en/build-with-claude/effort"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
+          "id": "claude-opus-5-5",
+          "name": "Claude Opus 5.5",
+          "description": "Model for complex coding, knowledge work, and long-running agents.",
+          "contextWindowTokens": 1000000,
+          "maxOutputTokens": 128000,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "anthropic-adaptive",
+            "levels": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "defaultLevel": "medium",
+            "display": "summarized",
+            "alwaysOn": true
+          },
+          "sources": [
+            "https://platform.claude.com/docs/en/models/opus-5-5/overview",
+            "https://platform.claude.com/docs/en/build-with-claude/effort"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "name": "Claude Sonnet 5.5",
+          "description": "Model balancing speed and intelligence for coding and agents.",
+          "contextWindowTokens": 1000000,
+          "maxOutputTokens": 128000,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "anthropic-adaptive",
+            "levels": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "defaultLevel": "high",
+            "display": "summarized"
+          },
+          "sources": [
+            "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
+            "https://platform.claude.com/docs/en/build-with-claude/effort"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "name": "Claude Haiku 5.5",
+          "description": "Fast model for real-time and high-volume tasks.",
+          "contextWindowTokens": 1000000,
+          "maxOutputTokens": 128000,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "anthropic-adaptive",
+            "levels": [
+              "off",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "defaultLevel": "medium",
+            "display": "summarized"
+          },
+          "sources": [
+            "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+            "https://platform.claude.com/docs/en/build-with-claude/effort"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
           "id": "claude-fable-5",
           "name": "Claude Fable 5",
           "description": "Next-generation intelligence for long-running agents.",
@@ -383,11 +628,12 @@
     },
     {
       "id": "gemini",
-      "defaultModelId": "gemini-3.7-flash",
-      "defaultImageModelId": "gemini-3.1-flash-image",
+      "defaultModelId": "gemini-3.8-flash",
+      "defaultImageModelId": "gemini-nano-banana-2.1",
       "aliases": {
-        "gemini-3.5-flash": "gemini-3.7-flash",
-        "gemini-3.1-pro": "gemini-3.1-pro-preview"
+        "gemini-3.5-flash": "gemini-3.8-flash",
+        "gemini-3.1-pro": "gemini-3.1-pro-preview",
+        "gemini-3.7-flash": "gemini-3.8-flash"
       },
       "discovery": {
         "chat": "curated",
@@ -464,11 +710,14 @@
       "notes": "Migrated from the existing Cusco catalog and docs/user/provider-models.md. Unrecorded parameter support remains unknown; verify official documentation before changing it.",
       "models": [
         {
-          "id": "gemini-3.7-flash",
-          "name": "Gemini 3.7 Flash",
-          "description": "Google's most capable Flash model for complex coding and agentic workflows.",
+          "id": "gemini-4-carbon",
+          "name": "Gemini 4 Carbon",
+          "description": "Gemini flagship for complex reasoning and multimodal work.",
           "contextWindowTokens": 1048576,
           "maxOutputTokens": 65536,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
           "thinking": {
             "api": "gemini-thinking-level",
             "levels": [
@@ -479,7 +728,122 @@
             "defaultLevel": "medium",
             "alwaysOn": true,
             "includeThoughts": true
-          }
+          },
+          "notes": "The output limit shown applies to synchronous requests.",
+          "sources": [
+            "https://aistudio.google.com/docs/models/gemini-4-carbon",
+            "https://aistudio.google.com/docs/thinking"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
+          "id": "gemini-4-neon",
+          "name": "Gemini 4 Neon",
+          "description": "Gemini frontier model for fast completion of complex tasks.",
+          "contextWindowTokens": 1048576,
+          "maxOutputTokens": 65536,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "gemini-thinking-level",
+            "levels": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "defaultLevel": "high",
+            "alwaysOn": true,
+            "includeThoughts": true
+          },
+          "notes": "The output limit shown applies to synchronous requests.",
+          "sources": [
+            "https://aistudio.google.com/docs/models/gemini-4-neon",
+            "https://aistudio.google.com/docs/thinking"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
+          "id": "gemini-4-hydrogen",
+          "name": "Gemini 4 Hydrogen",
+          "description": "Efficient Gemini 4 model for everyday coding and agent workflows.",
+          "contextWindowTokens": 1048576,
+          "maxOutputTokens": 65536,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "gemini-thinking-level",
+            "levels": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "defaultLevel": "high",
+            "alwaysOn": true,
+            "includeThoughts": true
+          },
+          "notes": "The output limit shown applies to synchronous requests.",
+          "sources": [
+            "https://aistudio.google.com/docs/models/gemini-4-hydrogen",
+            "https://aistudio.google.com/docs/thinking"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
+          "id": "gemini-4-argon",
+          "name": "Gemini 4 Argon",
+          "description": "Efficient Gemini 4 model for complex reasoning and coding.",
+          "contextWindowTokens": 1048576,
+          "maxOutputTokens": 65536,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "gemini-thinking-level",
+            "levels": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "defaultLevel": "medium",
+            "alwaysOn": true,
+            "includeThoughts": true
+          },
+          "notes": "The output limit shown applies to synchronous requests.",
+          "sources": [
+            "https://aistudio.google.com/docs/models/gemini-4-argon",
+            "https://aistudio.google.com/docs/thinking"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
+          "id": "gemini-3.8-flash",
+          "name": "Gemini 3.8 Flash",
+          "description": "Flash model for software engineering, agents, and enterprise workflows.",
+          "contextWindowTokens": 1048576,
+          "maxOutputTokens": 65536,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "gemini-thinking-level",
+            "levels": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "defaultLevel": "medium",
+            "alwaysOn": true,
+            "includeThoughts": true
+          },
+          "sources": [
+            "https://aistudio.google.com/docs/models/gemini-3.8-flash",
+            "https://aistudio.google.com/docs/thinking"
+          ],
+          "verifiedAt": "2026-11-19"
         },
         {
           "id": "gemini-3.6-flash",
@@ -534,9 +898,14 @@
       ],
       "imageModels": [
         {
-          "id": "gemini-3.1-flash-image",
-          "name": "Gemini 3.1 Flash Image",
-          "description": "Gemini Nano Banana 2 image generation model."
+          "id": "gemini-nano-banana-2.1",
+          "name": "Nano Banana 2.1",
+          "description": "Gemini model for fast image generation and conversational editing.",
+          "sources": [
+            "https://aistudio.google.com/docs/models/gemini-nano-banana-2.1",
+            "https://aistudio.google.com/docs/image-generation"
+          ],
+          "verifiedAt": "2026-11-19"
         },
         {
           "id": "gemini-3.1-flash-lite-image",
@@ -582,6 +951,9 @@
             "runtime": false
           }
         }
+      },
+      "imageAliases": {
+        "gemini-3.1-flash-image": "gemini-nano-banana-2.1"
       }
     },
     {
@@ -709,6 +1081,63 @@
             "https://platform.kimi.ai/docs/guide/use-kimi-vision-model"
           ],
           "verifiedAt": "2026-10-24"
+        },
+        {
+          "id": "kimi-k3.1-pro-highspeed",
+          "name": "Kimi K3.1 Pro Highspeed",
+          "description": "Higher-throughput variant of Kimi K3.1 Pro. Context 1M.",
+          "contextWindowTokens": 1048576,
+          "maxOutputTokens": 1048576,
+          "requestDefaults": {
+            "maxOutputTokens": 131072
+          },
+          "supportsImageAttachments": true,
+          "supportsFunctionCalling": true,
+          "supportsStreaming": true,
+          "thinking": {
+            "api": "kimi-k3-reasoning",
+            "levels": [
+              "low",
+              "high",
+              "max"
+            ],
+            "defaultLevel": "max",
+            "alwaysOn": true,
+            "maxOutputTokensParameter": "max_completion_tokens"
+          },
+          "parameters": {
+            "temperature": {
+              "support": "unsupported",
+              "type": "number",
+              "runtime": false,
+              "notes": "Fixed at 1.0 by the API; omit from requests."
+            },
+            "topP": {
+              "support": "unsupported",
+              "type": "number",
+              "runtime": false,
+              "notes": "Fixed at 0.95 by the API; omit from requests."
+            },
+            "frequencyPenalty": {
+              "support": "unsupported",
+              "type": "number",
+              "runtime": false,
+              "notes": "Fixed at 0 by the API; omit from requests."
+            },
+            "presencePenalty": {
+              "support": "unsupported",
+              "type": "number",
+              "runtime": false,
+              "notes": "Fixed at 0 by the API; omit from requests."
+            }
+          },
+          "sources": [
+            "https://platform.kimi.ai/docs/models",
+            "https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart",
+            "https://platform.kimi.ai/docs/pricing/chat",
+            "https://platform.kimi.ai/docs/guide/use-kimi-vision-model"
+          ],
+          "verifiedAt": "2026-11-19"
         },
         {
           "id": "kimi-k3",
@@ -964,7 +1393,7 @@
     {
       "id": "grok",
       "defaultModelId": "grok-4.6",
-      "defaultImageModelId": "grok-imagine-image-quality",
+      "defaultImageModelId": "grok-imagine-image-2.0",
       "aliases": {
         "grok4.6": "grok-4.6"
       },
@@ -1041,6 +1470,29 @@
       "notes": "Migrated from the existing Cusco catalog and docs/user/provider-models.md. Unrecorded parameter support remains unknown; verify official documentation before changing it.",
       "models": [
         {
+          "id": "grok-4.7",
+          "name": "Grok 4.7",
+          "description": "xAI flagship for coding, agent workflows, and knowledge work.",
+          "contextWindowTokens": 500000,
+          "supportsImageAttachments": true,
+          "supportsFunctionCalling": true,
+          "supportsStreaming": true,
+          "thinking": {
+            "api": "xai-reasoning",
+            "levels": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "defaultLevel": "high"
+          },
+          "sources": [
+            "https://docs.x.ai/developers/grok-4-7"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
           "id": "grok-4.6",
           "name": "Grok 4.6",
           "description": "xAI frontier model for coding, agentic tasks, and knowledge work.",
@@ -1091,9 +1543,27 @@
       ],
       "imageModels": [
         {
-          "id": "grok-imagine-image-quality",
-          "name": "Grok Imagine Image Quality",
-          "description": "xAI Grok Imagine image generation model optimized for higher-quality output."
+          "id": "grok-imagine-image-2.0",
+          "name": "Grok Imagine Image 2.0",
+          "description": "xAI model for image generation and editing.",
+          "parameters": {
+            "quality": {
+              "support": "supported",
+              "type": "string",
+              "runtime": true,
+              "allowedValues": [
+                "low",
+                "medium",
+                "auto"
+              ],
+              "default": "low"
+            }
+          },
+          "sources": [
+            "https://docs.x.ai/developers/models/grok-imagine-image-2.0",
+            "https://docs.x.ai/developers/migration/imagine-image-quality-nov-2"
+          ],
+          "verifiedAt": "2026-11-19"
         },
         {
           "id": "grok-imagine-image",
@@ -1134,6 +1604,9 @@
             "runtime": false
           }
         }
+      },
+      "imageAliases": {
+        "grok-imagine-image-quality": "grok-imagine-image-2.0"
       }
     },
     {
@@ -1259,6 +1732,58 @@
             "alwaysOn": true,
             "supportsReasoningEffort": true
           }
+        },
+        {
+          "id": "glm-5.3-flashx",
+          "name": "GLM-5.3 FlashX",
+          "description": "Higher-throughput multimodal GLM-5.3 Flash variant.",
+          "contextWindowTokens": 1000000,
+          "maxOutputTokens": 131072,
+          "supportsImageAttachments": true,
+          "supportsToolStreaming": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "zai-thinking",
+            "levels": [
+              "low",
+              "high",
+              "max"
+            ],
+            "defaultLevel": "max",
+            "alwaysOn": true,
+            "supportsReasoningEffort": true
+          },
+          "sources": [
+            "https://docs.z.ai/guides/vlm/glm-5.3-flash"
+          ],
+          "verifiedAt": "2026-11-19"
+        },
+        {
+          "id": "glm-5.3-flashx-legal",
+          "name": "GLM-5.3 FlashX Legal",
+          "description": "GLM-5.3 FlashX variant for legal research workflows.",
+          "contextWindowTokens": 1000000,
+          "maxOutputTokens": 131072,
+          "supportsImageAttachments": true,
+          "supportsToolStreaming": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "zai-thinking",
+            "levels": [
+              "low",
+              "high",
+              "max"
+            ],
+            "defaultLevel": "max",
+            "alwaysOn": true,
+            "supportsReasoningEffort": true
+          },
+          "sources": [
+            "https://docs.z.ai/guides/vlm/glm-5.3-flash"
+          ],
+          "verifiedAt": "2026-11-19"
         },
         {
           "id": "glm-5.2",
