@@ -579,8 +579,9 @@ if (defaultStore.getDefaultModel('zai').id !== 'glm-5.3')
 
 const zaiModelIds = zaiProvider.models.map((model) => model.id);
 const zaiImageModelIds = zaiProvider.imageModels.map((model) => model.id);
+const expectedZaiModelIds = 'glm-5.4,glm-5.3,glm-5.3-flash,glm-5.3-flashx,glm-5.3-flashx-legal,glm-5.2,glm-5-turbo';
 
-if (zaiModelIds.join(',') !== 'glm-5.3,glm-5.3-flash,glm-5.3-flashx,glm-5.3-flashx-legal,glm-5.2,glm-5-turbo')
+if (zaiModelIds.join(',') !== expectedZaiModelIds)
     throw new Error(`Z.ai model list was not limited to supported GLM models: ${zaiModelIds.join(', ')}`);
 
 if (zaiImageModelIds.join(',') !== 'glm-image')
@@ -591,6 +592,20 @@ if (defaultStore.getDefaultImageModel('zai').id !== 'glm-image')
 
 if (defaultStore.getImageGenerationSelection().provider.id !== 'openai')
     throw new Error('Default image generation provider should fall back to OpenAI');
+
+const zaiGlm54 = defaultStore.resolve('zai', 'glm5.4').model;
+
+if (zaiGlm54.id !== 'glm-5.4' || zaiGlm54.contextWindowTokens !== 1000000
+    || zaiGlm54.maxOutputTokens !== 131072 || zaiGlm54.supportsImageAttachments !== true
+    || zaiGlm54.supportsToolStreaming !== true) {
+    throw new Error('Z.ai GLM-5.4 alias, capabilities, or token limits were not configured');
+}
+
+if (defaultStore.getThinkingLevels('zai', zaiGlm54.id).join(',') !== 'low,high,max'
+    || defaultStore.getDefaultThinkingLevel('zai', zaiGlm54.id) !== 'max'
+    || defaultStore.getDefaultThinkingLevel('zai', zaiGlm54.id, 'off') !== 'max') {
+    throw new Error('Z.ai GLM-5.4 should expose always-on thinking and default to Max effort');
+}
 
 if (defaultStore.resolve('zai', 'glm5.3').model.id !== 'glm-5.3')
     throw new Error('Z.ai GLM-5.3 alias should resolve to the canonical model id');
@@ -654,7 +669,7 @@ if (staleZaiStore.getProvider('zai').defaultModelId !== 'glm-5-turbo')
 if (staleZaiStore.getActiveSelection().model.id !== 'glm-5.2')
     throw new Error('Stale Z.ai active model id was not migrated');
 
-if (staleZaiModelIds.join(',') !== 'glm-5.3,glm-5.3-flash,glm-5.3-flashx,glm-5.3-flashx-legal,glm-5.2,glm-5-turbo')
+if (staleZaiModelIds.join(',') !== expectedZaiModelIds)
     throw new Error(`Unsupported Z.ai models were loaded from persisted settings: ${staleZaiModelIds.join(', ')}`);
 
 const staleZaiImageSettings = new MemorySettings({

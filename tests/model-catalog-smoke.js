@@ -42,7 +42,7 @@ function service(fetch, storage = new MemoryStorage()) {
 function ok(data, etag = '"updated-catalog"') { return { status: 200, text: JSON.stringify(data), headers: { etag } }; }
 
 equal(BUNDLED_CATALOG.data.providers.length, 7, 'Provider count changed');
-equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.models.length, 0), 43, 'Chat model count changed');
+equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.models.length, 0), 44, 'Chat model count changed');
 equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.imageModels.length, 0), 9, 'Image model count changed');
 equal(BUNDLED_CATALOG.getModel('kimi', 'kimi-k3').thinking.maxOutputTokensParameter,
     'max_completion_tokens', 'Kimi output token parameter was lost');

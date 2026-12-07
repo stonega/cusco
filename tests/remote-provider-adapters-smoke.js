@@ -705,6 +705,21 @@ const zaiThinkingBody = buildOpenAiCompatibleChatBody(messages, 'glm-5.2', {
 });
 assertEqual(zaiThinkingBody.thinking.type, 'enabled', 'Z.ai thinking enabled');
 assertEqual(zaiThinkingBody.reasoning_effort, 'max', 'Z.ai reasoning effort');
+const zaiGlm54 = BUNDLED_CATALOG.getModel('zai', 'glm-5.4');
+const zaiGlm54Body = buildOpenAiCompatibleChatBody(imageMessages, zaiGlm54.id, {
+    model: zaiGlm54,
+    thinkingLevel: 'high',
+    maxOutputTokens: zaiGlm54.maxOutputTokens,
+    stream: true,
+    tools: [mcpTool],
+});
+assertEqual(zaiGlm54Body.model, 'glm-5.4', 'Z.ai GLM-5.4 model ID');
+assertEqual(zaiGlm54Body.messages[0].content[1].image_url.url,
+    `data:image/png;base64,${imageData}`, 'Z.ai GLM-5.4 native PNG attachment');
+assertEqual(zaiGlm54Body.thinking.type, 'enabled', 'Z.ai GLM-5.4 always enables thinking');
+assertEqual(zaiGlm54Body.reasoning_effort, 'high', 'Z.ai GLM-5.4 reasoning effort');
+assertEqual(zaiGlm54Body.max_tokens, 131072, 'Z.ai GLM-5.4 maximum output tokens');
+assertEqual(zaiGlm54Body.tool_stream, true, 'Z.ai GLM-5.4 streams tool calls');
 const zaiGlm53ThinkingBody = buildOpenAiCompatibleChatBody(messages, 'glm-5.3', {
     model: {
         thinking: {

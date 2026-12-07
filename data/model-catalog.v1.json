@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "revision": 4,
-  "publishedAt": "2026-11-19T10:12:48Z",
+  "revision": 5,
+  "publishedAt": "2026-12-07T00:38:44Z",
   "minAppVersion": "0.5.46",
   "requiredRuntimeFeatures": [
     "model-catalog-v1"
@@ -1614,6 +1614,7 @@
       "defaultModelId": "glm-5.3",
       "defaultImageModelId": "glm-image",
       "aliases": {
+        "glm5.4": "glm-5.4",
         "glm5.3-flash": "glm-5.3-flash",
         "glm5.3": "glm-5.3",
         "glm5.2": "glm-5.2",
@@ -1695,6 +1696,37 @@
       ],
       "notes": "Migrated from the existing Cusco catalog and docs/user/provider-models.md. Unrecorded parameter support remains unknown; verify official documentation before changing it.",
       "models": [
+        {
+          "id": "glm-5.4",
+          "name": "GLM-5.4",
+          "description": "Z.ai flagship multimodal model for coding, reasoning, and long-horizon tasks.",
+          "contextWindowTokens": 1000000,
+          "maxOutputTokens": 131072,
+          "supportsImageAttachments": true,
+          "supportedImageMimeTypes": [
+            "image/jpeg",
+            "image/png"
+          ],
+          "supportsToolStreaming": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "zai-thinking",
+            "levels": [
+              "low",
+              "high",
+              "max"
+            ],
+            "defaultLevel": "max",
+            "alwaysOn": true,
+            "supportsReasoningEffort": true
+          },
+          "sources": [
+            "https://docs.z.ai/guides/llm/glm-5.4",
+            "https://docs.z.ai/api-reference/llm/chat-completion"
+          ],
+          "verifiedAt": "2026-12-07"
+        },
         {
           "id": "glm-5.3",
           "name": "GLM-5.3",

@@ -63,7 +63,7 @@ support keep the chat picker disabled.
 | Grok | `grok-4.6` | `grok-4.7`, `grok-4.6` | `Low`, `Medium`, `High`, `X-High` |
 | Grok | `grok-4.6` | `grok-4.5` | `Low`, `Medium`, `High` |
 | Grok | `grok-4.6` | `grok-4.3` | `Off`, `Low`, `Medium`, `High` |
-| Z.ai | `glm-5.3` | `glm-5.3` | `Low`, `High`, `Max` |
+| Z.ai | `glm-5.3` | `glm-5.4`, `glm-5.3` | `Low`, `High`, `Max` |
 | Z.ai | `glm-5.3` | `glm-5.3-flash`, `glm-5.3-flashx`, `glm-5.3-flashx-legal` | `Low`, `High`, `Max` |
 | Z.ai | `glm-5.3` | `glm-5.2` | `Off`, `Auto`, `High`, `Max` |
 | Z.ai | `glm-5.3` | `glm-5-turbo` | `Off`, `Auto` |
@@ -110,7 +110,7 @@ from the built-in model metadata.
 | Grok | `grok-4.7`, `grok-4.6` | 500K tokens |
 | Grok | `grok-4.5` | 1M tokens |
 | Grok | `grok-4.3` | 1M tokens |
-| Z.ai | `glm-5.3` | 1M tokens |
+| Z.ai | `glm-5.4`, `glm-5.3` | 1M tokens |
 | Z.ai | `glm-5.3-flash`, `glm-5.3-flashx`, `glm-5.3-flashx-legal` | 1M tokens |
 | Z.ai | `glm-5.2` | 1M tokens |
 | Z.ai | `glm-5-turbo` | 200K tokens |
@@ -178,10 +178,11 @@ models that use its OpenAI-compatible image generation endpoint.
 - Grok 4.7 and 4.6 default to `High` reasoning. Saved
   `grok-imagine-image-quality` selections resolve to `grok-imagine-image-2.0`,
   which defaults to `low` quality in Cusco to match xAI's redirect.
-- GLM-5.3 and the GLM-5.3 Flash family use always-on thinking and default
-  to `Max`. The Flash family has a 131,072-token maximum output, accepts
-  images in Cusco, and streams tool calls. GLM-5.2 supports explicit `High`
-  and `Max` reasoning effort. GLM-5 Turbo offers thinking on/off.
+- GLM-5.4, GLM-5.3, and the GLM-5.3 Flash family use always-on thinking and
+  default to `Max`. GLM-5.4 and the Flash family have a 131,072-token maximum
+  output, accept images in Cusco, and stream tool calls. GLM-5.4's native
+  video and file inputs are not available in Cusco. GLM-5.2 supports explicit
+  `High` and `Max` reasoning effort. GLM-5 Turbo offers thinking on/off.
 - Each entry in the Custom APIs list uses the generic OpenAI-compatible chat
   completions adapter and keeps its own endpoint, models, default selection, and
   Secret Service API key. Cusco fetches models from `GET /models` when an entry
@@ -217,7 +218,8 @@ models that use its OpenAI-compatible image generation endpoint.
 | Grok | `grok-4.6` | xAI frontier model for coding, agentic tasks, and knowledge work. | `Low`, `Medium`, `High`, `XHigh` |
 | Grok | `grok-4.5` | xAI Grok model for frontier chat, coding, and agentic work. | `Low`, `Medium`, `High` |
 | Grok | `grok-4.3` | xAI Grok text and vision model with a 1M token context window. | `Off`, `Low`, `Medium`, `High` |
-| Z.ai | `glm-5.3` | Z.ai flagship model for complex coding and long-horizon agent tasks. | `Low`, `High`, `Max` |
+| Z.ai | `glm-5.4` | Z.ai flagship multimodal model for coding, reasoning, and long-horizon tasks. | `Low`, `High`, `Max` |
+| Z.ai | `glm-5.3` | Z.ai model for complex coding and long-horizon agent tasks. | `Low`, `High`, `Max` |
 | Z.ai | `glm-5.3-flash` | Z.ai cost-efficient native multimodal model for coding, agentic work, and visual understanding. | `Low`, `High`, `Max` |
 | Z.ai | `glm-5.3-flashx`, `glm-5.3-flashx-legal` | Higher-throughput Flash model and its legal research variant. | `Low`, `High`, `Max` |
 | Z.ai | `glm-5.2` | Z.ai flagship model for coding and agent applications. | `Off`, `Auto`, `High`, `Max` |
@@ -256,6 +258,7 @@ models that use its OpenAI-compatible image generation endpoint.
 - xAI image model migration: https://docs.x.ai/developers/migration/imagine-image-quality-nov-2
 - xAI image generation API: https://docs.x.ai/developers/rest-api-reference/inference/images
 - xAI model listing API: https://docs.x.ai/developers/rest-api-reference/inference/models
+- Z.ai GLM-5.4 guide: https://docs.z.ai/guides/llm/glm-5.4
 - Z.ai GLM-5.3-Flash announcement: https://z.ai/blog/glm-5.3-flash
 - Z.ai GLM-5.3-Flash guide: https://docs.z.ai/guides/vlm/glm-5.3-flash
 - Z.ai GLM-Image guide: https://docs.z.ai/guides/image/glm-image
