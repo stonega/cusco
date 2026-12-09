@@ -43,7 +43,7 @@ function ok(data, etag = '"updated-catalog"') { return { status: 200, text: JSON
 
 equal(BUNDLED_CATALOG.data.providers.length, 7, 'Provider count changed');
 equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.models.length, 0), 44, 'Chat model count changed');
-equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.imageModels.length, 0), 9, 'Image model count changed');
+equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.imageModels.length, 0), 10, 'Image model count changed');
 equal(BUNDLED_CATALOG.getModel('kimi', 'kimi-k3').thinking.maxOutputTokensParameter,
     'max_completion_tokens', 'Kimi output token parameter was lost');
 equal(BUNDLED_CATALOG.getModel('anthropic', 'claude-haiku-4-5').thinking.budgets,

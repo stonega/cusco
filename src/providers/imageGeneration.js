@@ -9,6 +9,7 @@ import { BUNDLED_CATALOG, IMAGE_PARAMETER_FIELDS, parameterValues } from './cata
 const APP_ID = 'io.github.stonega.Cusco';
 const DEFAULT_IMAGE_TIMEOUT_SECONDS = 90;
 const DEFAULT_IMAGE_MIME_TYPE = 'image/png';
+const GEMINI_INTERACTIONS_API_REVISION = '2026-05-20';
 
 function createUserVisibleError(message, userMessage = message) {
     const error = new Error(message);
@@ -282,6 +283,7 @@ export function buildOpenAiImageGenerationBody(prompt, modelId, options = {}) {
 export function buildGeminiImageGenerationBody(prompt, modelId) {
     return {
         model: modelId,
+        response_format: { type: 'image' },
         input: [
             {
                 type: 'text',
@@ -334,12 +336,10 @@ export function extractImageResponsePayload(response) {
     const stepItems = Array.isArray(response?.steps) ? response.steps : [];
 
     for (const step of stepItems) {
-        const contentItems = [
-            ...(Array.isArray(step?.content) ? step.content : []),
-            ...(Array.isArray(step?.summary) ? step.summary : []),
-        ];
+        if (step?.type !== 'model_output' || !Array.isArray(step.content))
+            continue;
 
-        for (const content of contentItems) {
+        for (const content of step.content) {
             if (content?.type !== 'image')
                 continue;
 
@@ -526,8 +526,11 @@ export async function generateImageForProvider(providerConfig, imageModel, promp
         break;
     case 'gemini-interactions':
         response = await requestJson(
-            `${normalizeUrl(providerConfig.baseUrl, '/interactions')}?key=${encodeURIComponent(providerConfig.apiKey)}`,
-            {},
+            normalizeUrl(providerConfig.baseUrl, '/interactions'),
+            {
+                'x-goog-api-key': providerConfig.apiKey,
+                'Api-Revision': GEMINI_INTERACTIONS_API_REVISION,
+            },
             { ...buildGeminiImageGenerationBody(normalizedPrompt, modelId), ...parameters },
             requestOptions,
         );

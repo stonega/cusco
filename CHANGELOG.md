@@ -11,6 +11,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Add 21 chat and image models across OpenAI, Anthropic, Gemini, Kimi, Grok, and Z.ai.
 - Add Z.ai GLM-5.4 with a 1M-token context window, image input, and streamed tool calls.
+- Add Google Gemini Nano Banana 3 as a selectable image generation model.
 
 ### Changed
 

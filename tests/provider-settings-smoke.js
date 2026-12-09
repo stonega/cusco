@@ -357,15 +357,18 @@ if (Gtk.init_check()) {
         throw new Error('Empty image model row should have no selected item');
 
     const geminiImageModels = providerConfigs.getProvider('gemini').imageModels;
-    const geminiImageModelIndex = geminiImageModels.length - 1;
-    const geminiImageModel = geminiImageModels[geminiImageModelIndex];
+    const geminiImageModelIndex = geminiImageModels.findIndex((model) => model.id === 'gemini-nano-banana-3');
+
+    if (geminiImageModelIndex < 0)
+        throw new Error('Nano Banana 3 was not available in settings');
 
     imageProviderRow.set_selected(geminiImageProviderIndex);
     imageModelRow.set_selected(geminiImageModelIndex);
 
     const imageSelection = providerConfigs.getImageGenerationSelection();
 
-    if (imageSelection.provider.id !== 'gemini' || imageSelection.model.id !== geminiImageModel.id)
+    if (imageModelRow.get_selected_item()?.get_string() !== 'Nano Banana 3'
+        || imageSelection.provider.id !== 'gemini' || imageSelection.model.id !== 'gemini-nano-banana-3')
         throw new Error('Image generation model selection was not updated');
 
     print('Cusco provider settings smoke passed');

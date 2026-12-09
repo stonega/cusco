@@ -128,7 +128,7 @@ models that use its OpenAI-compatible image generation endpoint.
 | Provider | Default image model | Supported image models |
 |---|---|---|
 | OpenAI | `gpt-image-2` | `gpt-image-2.6-sunburst`, `gpt-image-2.6-flare`, `gpt-image-2` |
-| Google Gemini | `gemini-nano-banana-2.1` | `gemini-nano-banana-2.1`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image` |
+| Google Gemini | `gemini-nano-banana-2.1` | `gemini-nano-banana-3`, `gemini-nano-banana-2.1`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image` |
 | Grok | `grok-imagine-image-2.0` | `grok-imagine-image-2.0`, `grok-imagine-image` |
 | Z.ai | `glm-image` | `glm-image` |
 | Custom APIs | None | User configured per endpoint |

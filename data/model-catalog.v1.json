@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "revision": 5,
-  "publishedAt": "2026-12-07T00:38:44Z",
+  "revision": 6,
+  "publishedAt": "2026-12-09T04:23:58Z",
   "minAppVersion": "0.5.46",
   "requiredRuntimeFeatures": [
     "model-catalog-v1"
@@ -897,6 +897,16 @@
         }
       ],
       "imageModels": [
+        {
+          "id": "gemini-nano-banana-3",
+          "name": "Nano Banana 3",
+          "description": "Google's flagship image generation model.",
+          "sources": [
+            "https://aistudio.google.com/docs/models/gemini-nano-banana-3",
+            "https://aistudio.google.com/docs/image-generation"
+          ],
+          "verifiedAt": "2026-12-09"
+        },
         {
           "id": "gemini-nano-banana-2.1",
           "name": "Nano Banana 2.1",

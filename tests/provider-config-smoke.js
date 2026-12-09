@@ -714,7 +714,12 @@ if (geminiProvider.models.map((model) => model.id).join(',') !== expectedGeminiM
     throw new Error(`Gemini model list should only include the curated Gemini chat models: ${geminiProvider.models.map((model) => model.id).join(', ')}`);
 
 const geminiImageModelIds = geminiProvider.imageModels.map((model) => model.id);
-const expectedGeminiImageModelIds = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image', 'gemini-3-pro-image'];
+const expectedGeminiImageModelIds = [
+    'gemini-nano-banana-3',
+    'gemini-nano-banana-2.1',
+    'gemini-3.1-flash-lite-image',
+    'gemini-3-pro-image',
+];
 
 if (geminiImageModelIds.join(',') !== expectedGeminiImageModelIds.join(','))
     throw new Error(`Gemini image model list should only include supported Gemini image models: ${geminiImageModelIds.join(', ')}`);

@@ -38,17 +38,25 @@ const geminiPayload = extractImageResponsePayload({
 });
 assertEqual(geminiPayload.type, 'base64', 'Gemini image payload type');
 
-const geminiStepsPayload = extractImageResponsePayload({
-    steps: [{
-        type: 'model_output',
-        content: [{
-            type: 'image',
-            data: GLib.base64_encode(new TextEncoder().encode('gemini-steps-image')),
-            mime_type: 'image/png',
-        }],
-    }],
-});
+const geminiImageData = GLib.base64_encode(new TextEncoder().encode('gemini-steps-image'));
+const geminiStepsResponse = {
+    steps: [
+        {
+            type: 'thought',
+            summary: [{ type: 'image', data: 'ZHJhZnQ=', mime_type: 'image/png' }],
+        },
+        {
+            type: 'model_output',
+            content: [
+                { type: 'text', text: 'Here is the image.' },
+                { type: 'image', data: geminiImageData, mime_type: 'image/jpeg' },
+            ],
+        },
+    ],
+};
+const geminiStepsPayload = extractImageResponsePayload(geminiStepsResponse);
 assertEqual(geminiStepsPayload.type, 'base64', 'Gemini steps image payload type');
+assertEqual(geminiStepsPayload.data, geminiImageData, 'Gemini final image, not the draft');
 
 const zaiPayload = extractImageResponsePayload({
     data: [{ url: 'https://example.invalid/image.png' }],
@@ -99,7 +107,7 @@ assertEqual(generated.artifacts[0].path, '/tmp/generated-image.png', 'Generated 
 
 const providerConfigs = new ProviderConfigStore(undefined, {
     settings: null,
-    apiKeyStore: new MemoryApiKeyStore({ zai: 'zai-key' }),
+    apiKeyStore: new MemoryApiKeyStore({ zai: 'zai-key', gemini: 'gemini-key' }),
     envLookup: () => '',
 });
 providerConfigs.setDefaultImageSelection('zai', 'glm-image');
@@ -125,5 +133,29 @@ assertEqual(toolResult.imagePath, '/tmp/tool-image.png', 'Tool image path');
 assertEqual(toolResult.modelId, 'glm-image', 'Tool image model');
 assertEqual(toolResult.providerId, 'zai', 'Tool standalone image provider');
 assertEqual(toolResult.artifacts[0].kind, 'image', 'Tool image artifact kind');
+
+providerConfigs.setDefaultImageSelection('gemini', 'gemini-nano-banana-3');
+const geminiTool = createImageGenerationTool(providerConfigs, {
+    requestJson: async (url, headers, body) => {
+        assertEqual(url, 'https://generativelanguage.googleapis.com/v1beta/interactions', 'Gemini image endpoint');
+        assertEqual(headers['x-goog-api-key'], 'gemini-key', 'Gemini auth header');
+        assertEqual(headers['Api-Revision'], '2026-05-20', 'Gemini API revision');
+        assertEqual(body.model, 'gemini-nano-banana-3', 'Nano Banana 3 request model');
+        assertEqual(body.response_format.type, 'image', 'Gemini image response format');
+        assertEqual(body.input[0].type, 'text', 'Gemini image prompt type');
+        assertEqual(body.input[0].text, 'Draw Cusco at sunrise', 'Gemini image prompt');
+        return geminiStepsResponse;
+    },
+    saveImage: async (bytes, options) => {
+        assertEqual(new TextDecoder().decode(bytes), 'gemini-steps-image', 'Gemini saved final bytes');
+        assertEqual(options.mimeType, 'image/jpeg', 'Gemini saved MIME type');
+        return { path: '/tmp/nano-banana-image.jpg', mimeType: options.mimeType };
+    },
+});
+const geminiToolResult = await geminiTool.run('Draw Cusco at sunrise', { providerId: 'openai' });
+
+assertEqual(geminiToolResult.providerId, 'gemini', 'Gemini standalone image provider');
+assertEqual(geminiToolResult.modelName, 'Nano Banana 3', 'Nano Banana 3 display name');
+assertEqual(geminiToolResult.artifacts[0].path, '/tmp/nano-banana-image.jpg', 'Gemini artifact path');
 
 print('Cusco image generation smoke passed');
