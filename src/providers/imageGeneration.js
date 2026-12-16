@@ -4,7 +4,7 @@ import Soup from 'gi://Soup?version=3.0';
 
 import { createImageArtifactFromPath } from '../chat/artifacts.js';
 import { TOOL_PERMISSION_ASK } from '../tools/permissions.js';
-import { BUNDLED_CATALOG, IMAGE_PARAMETER_FIELDS, parameterValues } from './catalog.js';
+import { IMAGE_PARAMETER_FIELDS, parameterValues } from './catalog.js';
 
 const APP_ID = 'io.github.stonega.Cusco';
 const DEFAULT_IMAGE_TIMEOUT_SECONDS = 90;
@@ -456,10 +456,6 @@ export async function discoverGeminiImageModels(config, options = {}) {
                 : null;
         })
         .filter((model) => model?.id?.endsWith('-image'));
-}
-
-export function discoverZaiImageModels() {
-    return BUNDLED_CATALOG.listModels('zai', true).map(model => ({ ...model }));
 }
 
 async function readImagePayload(payload, options = {}) {

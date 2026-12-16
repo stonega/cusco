@@ -58,9 +58,6 @@ function normalizeMessage(message) {
         reasoning: normalizeReasoning(message?.reasoning),
         usage: normalizeTokenUsage(message?.usage),
         toolCall,
-        cronRun: message?.cronRun && typeof message.cronRun === 'object'
-            ? { ...message.cronRun }
-            : null,
         metadata: normalizeMetadata(message?.metadata),
         createdAt: normalizeString(message?.createdAt, new Date().toISOString()),
     };
@@ -92,10 +89,6 @@ function normalizeReasoning(reasoning) {
     };
 }
 
-function normalizeConversationType(value) {
-    return value === 'cron' ? 'cron' : 'chat';
-}
-
 function normalizeConversationFields(conversation) {
     const timestamp = new Date().toISOString();
 
@@ -113,8 +106,6 @@ function normalizeConversationFields(conversation) {
         tags: normalizeStringList(conversation?.tags),
         profileId: normalizeString(conversation?.profileId),
         skillIds: normalizeStringList(conversation?.skillIds),
-        conversationType: normalizeConversationType(conversation?.conversationType),
-        cronJobId: normalizeString(conversation?.cronJobId),
         createdAt: normalizeString(conversation?.createdAt, timestamp),
         updatedAt: normalizeString(conversation?.updatedAt, timestamp),
     };
@@ -141,10 +132,10 @@ function collapseSearchSnippet(value) {
         : text;
 }
 
-function bloomHash(value, seed) {
+function bloomHash(value, start, end, seed) {
     let hash = (2166136261 ^ seed) >>> 0;
 
-    for (let index = 0; index < value.length; index += 1) {
+    for (let index = start; index < end; index += 1) {
         hash ^= value.charCodeAt(index);
         hash = Math.imul(hash, 16777619) >>> 0;
     }
@@ -152,36 +143,31 @@ function bloomHash(value, seed) {
     return hash;
 }
 
-function gramValues(value, size) {
-    const characters = Array.from(value);
-
-    if (characters.length < size)
-        return [];
-
-    const grams = [];
-
-    for (let index = 0; index <= characters.length - size; index += 1)
-        grams.push(characters.slice(index, index + size).join(''));
-
-    return grams;
-}
-
-function addBloomValue(bytes, value) {
+function addBloomValue(bytes, text, start, end) {
     const bitCount = bytes.length * 8;
 
     for (const seed of SEARCH_BLOOM_HASH_SEEDS) {
-        const bit = bloomHash(value, seed) % bitCount;
+        const bit = bloomHash(text, start, end, seed) % bitCount;
         bytes[Math.floor(bit / 8)] |= 1 << (bit % 8);
     }
 }
 
 function addSearchTextToBloom(bytes, value) {
     const text = normalizedSearchText(value);
-    const characterCount = Array.from(text).length;
-
-    for (let size = 1; size <= Math.min(3, characterCount); size += 1) {
-        for (const gram of gramValues(text, size))
-            addBloomValue(bytes, gram);
+    // Track code point boundaries, but hash the original UTF-16 units so
+    // existing filters remain compatible without allocating substring arrays.
+    let previous = -1;
+    let penultimate = -1;
+    for (let start = 0; start < text.length;) {
+        const end = start + (text.codePointAt(start) > 0xffff ? 2 : 1);
+        addBloomValue(bytes, text, start, end);
+        if (previous >= 0)
+            addBloomValue(bytes, text, previous, end);
+        if (penultimate >= 0)
+            addBloomValue(bytes, text, penultimate, end);
+        penultimate = previous;
+        previous = start;
+        start = end;
     }
 }
 
@@ -201,20 +187,27 @@ function bloomMightContain(encodedBloom, query) {
 
     try {
         const bytes = GLib.base64_decode(encodedBloom);
-        const characters = Array.from(query);
-        const gramSize = Math.min(3, characters.length);
-
-        if (bytes.length !== SEARCH_BLOOM_BYTES || gramSize === 0)
+        if (bytes.length !== SEARCH_BLOOM_BYTES || !query)
             return true;
 
-        return gramValues(query, gramSize).every((gram) => {
-            const bitCount = bytes.length * 8;
+        const bitCount = bytes.length * 8;
+        let start = 0;
+        let count = 0;
+        let end = 0;
+        for (const character of query) {
+            end += character.length;
+            count++;
+            if (count < 3 && end < query.length)
+                continue;
 
-            return SEARCH_BLOOM_HASH_SEEDS.every((seed) => {
-                const bit = bloomHash(gram, seed) % bitCount;
-                return (bytes[Math.floor(bit / 8)] & (1 << (bit % 8))) !== 0;
-            });
-        });
+            for (const seed of SEARCH_BLOOM_HASH_SEEDS) {
+                const bit = bloomHash(query, start, end, seed) % bitCount;
+                if ((bytes[Math.floor(bit / 8)] & (1 << (bit % 8))) === 0)
+                    return false;
+            }
+            start += query.codePointAt(start) > 0xffff ? 2 : 1;
+        }
+        return true;
     } catch (_error) {
         return true;
     }

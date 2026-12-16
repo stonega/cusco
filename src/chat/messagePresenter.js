@@ -166,24 +166,12 @@ export class MessagePresenter {
         return this._emptyConversationPresenter._showConversationLoadingState();
     }
 
-    _showEmptyConversationState() {
-        return this._emptyConversationPresenter._showEmptyConversationState();
-    }
-
     _hideEmptyConversationState() {
         return this._emptyConversationPresenter._hideEmptyConversationState();
     }
 
     _updateEmptyConversationImage() {
         return this._emptyConversationPresenter._updateEmptyConversationImage();
-    }
-
-    _createKnotIcon(options = {}) {
-        return this._agentActivityPresenter._createKnotIcon(options);
-    }
-
-    _createTextShimmerController(label) {
-        return this._agentActivityPresenter._createTextShimmerController(label);
     }
 
     _createAgentWorkingRow(startedAt = GLib.get_monotonic_time()) {
@@ -198,24 +186,12 @@ export class MessagePresenter {
         return this._agentActivityPresenter._createKnotStatusRow(text, options);
     }
 
-    _createThinkingLabelWidget(isActive) {
-        return this._agentActivityPresenter._createThinkingLabelWidget(isActive);
-    }
-
     _createReasoningExpander(contentOrFactory, options = {}) {
         return this._agentActivityPresenter._createReasoningExpander(contentOrFactory, options);
     }
 
     _createAgentReasoningSegment(message, options = {}) {
         return this._agentActivityPresenter._createAgentReasoningSegment(message, options);
-    }
-
-    _createBashOutputPreview(initialOutput = '') {
-        return this._agentActivityPresenter._createBashOutputPreview(initialOutput);
-    }
-
-    _createToolArtifactPreviews() {
-        return this._agentActivityPresenter._createToolArtifactPreviews();
     }
 
     _createToolResultExpander(message, options = {}) {

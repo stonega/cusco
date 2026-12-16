@@ -38,7 +38,16 @@ function createInlinePlaceholder(label, onActivate) {
 
 export class WebArtifactRenderer {
     constructor(artifactManager, options = {}) {
-        this._runtime = options.runtime ?? new ArtifactWebRuntime(artifactManager);
+        this._artifactManager = artifactManager;
+        this._runtime = options.runtime;
+    }
+
+    _createWebView(resolved, options) {
+        this._runtime ??= new ArtifactWebRuntime(this._artifactManager);
+        return this._runtime.createWebView(resolved, {
+            onExternalLink: options.onExternalLink,
+            onTerminated: options.onTerminated,
+        });
     }
 
     supports(resolved) {
@@ -82,10 +91,7 @@ export class WebArtifactRenderer {
                 return;
             }
 
-            webView = this._runtime.createWebView(resolved, {
-                onExternalLink: options.onExternalLink,
-                onTerminated: options.onTerminated,
-            });
+            webView = this._createWebView(resolved, options);
             stack.add_named(webView, 'preview');
             stack.set_visible_child_name('preview');
             registerActiveController(controller);
@@ -111,10 +117,7 @@ export class WebArtifactRenderer {
     }
 
     createWorkspaceView(_manager, resolved, options = {}) {
-        const webView = this._runtime.createWebView(resolved, {
-            onExternalLink: options.onExternalLink,
-            onTerminated: options.onTerminated,
-        });
+        const webView = this._createWebView(resolved, options);
 
         webView.reloadArtifactView = () => webView.reload();
         return webView;

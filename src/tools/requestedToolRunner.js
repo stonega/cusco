@@ -110,6 +110,7 @@ export class RequestedToolRunner {
         try {
             const result = await this._tools.runRequest(request, {
                 conversationId,
+                workingDirectory: conversation?.workingDirectory,
                 providerId: conversation?.providerId ?? '',
                 timeoutSeconds: request.name === 'bash'
                     ? undefined
@@ -238,7 +239,7 @@ export class RequestedToolRunner {
     }
 
     _confirmToolPermission(request, cancellable = null) {
-        return new Promise((resolve) => {
+        const decision = new Promise((resolve) => {
             if (isCancellableCancelled(cancellable)) {
                 resolve(false);
                 return;
@@ -279,17 +280,25 @@ export class RequestedToolRunner {
                 }
             });
         });
+        return this._trackDecision(cancellable, 'Cusco needs your approval', decision);
+    }
+
+    _trackDecision(cancellable, reason, decision) {
+        const window = this._getParentWindow();
+        const id = window._activeTurnEntryForCancellable?.(cancellable)?.[0];
+        return window._desktopTasks?.wait(id, reason, decision) ?? decision;
     }
 
     _promptSudoPassword(command, cancellable = null) {
-        return new Promise((resolve) => {
+        const decision = new Promise((resolve) => {
             if (isCancellableCancelled(cancellable)) {
                 resolve(null);
                 return;
             }
 
             const application = this._getParentWindow().get_application();
-            const notificationId = shouldSendSudoPasswordNotification(this._getParentWindow())
+            const notificationId = !this._getParentWindow()._desktopTasks
+                && shouldSendSudoPasswordNotification(this._getParentWindow())
                 ? `sudo-password-${GLib.uuid_string_random()}`
                 : null;
 
@@ -354,6 +363,7 @@ export class RequestedToolRunner {
                 return GLib.SOURCE_REMOVE;
             });
         });
+        return this._trackDecision(cancellable, 'Sudo password required', decision);
     }
 
 }

@@ -1,6 +1,9 @@
 cusco_sources = files(
   'main.js',
   'application.js',
+  'desktopTasks.js',
+  'quickPrompt.js',
+  'quickPromptContext.js',
   'bundledIcons.js',
   'detailDialog.js',
   'packageLoader.js',
@@ -81,6 +84,7 @@ artifact_web_sources = files(
 composer_sources = files(
   'composer/agentQuestions.js',
   'composer/chatSurface.js',
+  'composer/widgets.js',
   'composer/attachmentsController.js',
   'composer/attachmentPresentation.js',
   'composer/inputController.js',
@@ -146,12 +150,6 @@ mcp_sources = files(
 
 plugin_sources = files(
   'plugins/client.js',
-)
-
-cron_sources = files(
-  'cron/conversationSync.js',
-  'cron/dialog.js',
-  'cron/manager.js',
 )
 
 hook_sources = files(
@@ -280,11 +278,6 @@ install_data(
 install_data(
   plugin_sources,
   install_dir: pkgdatadir / 'plugins',
-)
-
-install_data(
-  cron_sources,
-  install_dir: pkgdatadir / 'cron',
 )
 
 install_data(

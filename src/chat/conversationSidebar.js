@@ -24,10 +24,6 @@ function clearConversationListRow(container) {
     }
 }
 
-function isCronConversation(conversation) {
-    return conversation?.conversationType === 'cron' && Boolean(conversation.cronJobId);
-}
-
 export function conversationListSplices(previousIds, nextIds, changedIds = new Set()) {
     const previous = Array.isArray(previousIds) ? previousIds : [];
     const next = Array.isArray(nextIds) ? nextIds : [];
@@ -80,9 +76,7 @@ export class ConversationSidebar {
     constructor({
         conversations,
         isConversationBusy = () => false,
-        getAutomationJob = () => null,
         onNewChat = () => {},
-        onNewAutomation = () => {},
         onSettings = () => {},
         onShowUsage = () => {},
         onShowPlugins = () => {},
@@ -91,18 +85,11 @@ export class ConversationSidebar {
         onArchiveConversation = () => {},
         onExportConversation = () => {},
         onDeleteConversation = () => {},
-        onDeleteCronConversation = () => {},
-        onEditAutomation = () => {},
-        onRunAutomation = () => {},
-        onToggleAutomation = () => {},
-        onModeChanged = () => {},
     }) {
         this._conversations = conversations;
         this._isConversationBusy = isConversationBusy;
-        this._getAutomationJob = getAutomationJob;
         this._callbacks = {
             onNewChat,
-            onNewAutomation,
             onSettings,
             onShowUsage,
             onShowPlugins,
@@ -111,15 +98,7 @@ export class ConversationSidebar {
             onArchiveConversation,
             onExportConversation,
             onDeleteConversation,
-            onDeleteCronConversation,
-            onEditAutomation,
-            onRunAutomation,
-            onToggleAutomation,
-            onModeChanged,
         };
-        this._mode = 'chats';
-        this._settingMode = false;
-        this._selectedConversationByMode = new Map();
         this._results = [];
         this._loadedCount = 0;
         this._hasMore = false;
@@ -150,12 +129,7 @@ export class ConversationSidebar {
             tooltip_text: 'New chat',
         });
         this.newChatButton.add_css_class('flat');
-        this.newChatButton.connect('clicked', () => {
-            if (this._mode === 'automations')
-                this._callbacks.onNewAutomation();
-            else
-                this._callbacks.onNewChat();
-        });
+        this.newChatButton.connect('clicked', () => this._callbacks.onNewChat());
         this.title = new Gtk.Label({ label: 'Chats', hexpand: true, xalign: 0.5 });
         this.title.add_css_class('heading');
         this.mainMenuButton = this._createMainMenuButton();
@@ -232,11 +206,7 @@ export class ConversationSidebar {
         adjustment.connect('value-changed', () => this.maybeLoadNextPage());
         adjustment.connect('changed', () => this.maybeLoadNextPage());
 
-        this.emptyState = new Adw.StatusPage({
-            icon_name: 'alarm-symbolic',
-            title: 'No automations yet',
-            description: 'Create one to send an AI prompt on a schedule.',
-        });
+        this.emptyState = new Adw.StatusPage();
         this.emptyState.add_css_class('compact');
         this.resultsStack = new Gtk.Stack({
             hexpand: true,
@@ -252,95 +222,7 @@ export class ConversationSidebar {
 
         sidebarContent.append(this.resultsStack);
         sidebar.append(sidebarContent);
-
-        const sidebarFooter = new Gtk.Box({
-            orientation: Gtk.Orientation.HORIZONTAL,
-            margin_top: 6,
-            margin_bottom: 6,
-            margin_start: 6,
-            margin_end: 6,
-        });
-        sidebarFooter.add_css_class('linked');
-        sidebarFooter.add_css_class('cusco-sidebar-mode-switcher');
-        this.chatsButton = new Gtk.ToggleButton({
-            label: 'Chat',
-            active: true,
-            hexpand: true,
-            tooltip_text: 'Show chats',
-        });
-        this.automationsButton = new Gtk.ToggleButton({
-            label: 'Automations',
-            hexpand: true,
-            tooltip_text: 'Show scheduled AI tasks',
-        });
-        this.automationsButton.set_group(this.chatsButton);
-        this.chatsButton.connect('toggled', () => {
-            if (!this._settingMode && this.chatsButton.get_active())
-                this.setMode('chats');
-        });
-        this.automationsButton.connect('toggled', () => {
-            if (!this._settingMode && this.automationsButton.get_active())
-                this.setMode('automations');
-        });
-        sidebarFooter.append(this.chatsButton);
-        sidebarFooter.append(this.automationsButton);
-        sidebar.append(sidebarFooter);
         return sidebar;
-    }
-
-    get mode() {
-        return this._mode;
-    }
-
-    setMode(mode, options = {}) {
-        const nextMode = mode === 'automations' ? 'automations' : 'chats';
-        const activeConversation = this._conversations.activeConversation;
-
-        if (activeConversation && this._conversationBelongsToMode(activeConversation, this._mode))
-            this._selectedConversationByMode.set(this._mode, activeConversation.id);
-
-        this._mode = nextMode;
-        this.title?.set_label(nextMode === 'automations' ? 'Automations' : 'Chats');
-        this.search?.set_placeholder_text(
-            nextMode === 'automations' ? 'Search automations' : 'Search chats',
-        );
-        this.newChatButton?.set_tooltip_text(
-            nextMode === 'automations' ? 'New automation' : 'New chat',
-        );
-
-        this._settingMode = true;
-        try {
-            if (this.chatsButton?.get_active() !== (nextMode === 'chats'))
-                this.chatsButton?.set_active(nextMode === 'chats');
-            if (this.automationsButton?.get_active() !== (nextMode === 'automations'))
-                this.automationsButton?.set_active(nextMode === 'automations');
-        } finally {
-            this._settingMode = false;
-        }
-
-        this.refresh({ resetPage: true });
-        this._callbacks.onModeChanged(nextMode);
-
-        if (options.selectConversation === false)
-            return;
-
-        if (options.preserveSelection
-            && activeConversation
-            && this._conversationBelongsToMode(activeConversation, nextMode)) {
-            return;
-        }
-
-        const rememberedId = this._selectedConversationByMode.get(nextMode);
-        const nextConversation = this._results.find((conversation) => (
-            conversation.id === rememberedId
-        )) ?? this._results[0] ?? null;
-
-        if (nextConversation && nextConversation.id !== activeConversation?.id)
-            this._callbacks.onSelectConversation(nextConversation.id);
-    }
-
-    _conversationBelongsToMode(conversation, mode = this._mode) {
-        return isCronConversation(conversation) === (mode === 'automations');
     }
 
     _createMainMenuButton() {
@@ -412,17 +294,10 @@ export class ConversationSidebar {
     }
 
     _conversationRowFingerprint(conversation) {
-        const automationJob = isCronConversation(conversation)
-            ? this._getAutomationJob(conversation.cronJobId)
-            : null;
-
         return JSON.stringify([
             conversation?.title ?? '',
             conversation?.updatedAt ?? conversation?.createdAt ?? '',
             this._isConversationBusy(conversation?.id),
-            automationJob?.enabled ?? null,
-            automationJob?.schedule ?? '',
-            automationJob?.prompt ?? '',
         ]);
     }
 
@@ -431,23 +306,19 @@ export class ConversationSidebar {
         try {
             const activeConversation = this._conversations.activeConversation;
             const query = this.search?.get_text() ?? '';
-            const conversationType = this._mode === 'automations' ? 'cron' : 'chat';
             const queryChanged = query !== this._query;
             const requestedCount = resetPage || queryChanged
                 ? CONVERSATION_LIST_PAGE_SIZE
                 : Math.max(CONVERSATION_LIST_PAGE_SIZE, this._loadedCount);
             const activePosition = query.trim()
                 ? -1
-                : this._conversations.conversationPosition(activeConversation?.id, {
-                    conversationType,
-                });
+                : this._conversations.conversationPosition(activeConversation?.id);
             const targetCount = conversationListPageTarget(
                 Number.MAX_SAFE_INTEGER,
                 requestedCount,
                 activePosition,
             );
             const page = this._conversations.conversationPage(query, {
-                conversationType,
                 limit: targetCount,
             });
             const activeIndex = page.conversations.findIndex((conversation) => (
@@ -494,18 +365,9 @@ export class ConversationSidebar {
         }
 
         const hasQuery = Boolean(String(query ?? '').trim());
-        const automations = this._mode === 'automations';
-        this.emptyState?.set_icon_name(hasQuery ? 'system-search-symbolic' : (
-            automations ? 'alarm-symbolic' : 'mail-message-new-symbolic'
-        ));
-        this.emptyState?.set_title(hasQuery
-            ? `No matching ${automations ? 'automations' : 'chats'}`
-            : automations ? 'No automations yet' : 'No chats yet');
-        this.emptyState?.set_description(hasQuery
-            ? 'Try a different search.'
-            : automations
-                ? 'Create one to send an AI prompt on a schedule.'
-                : 'Start a chat to see it here.');
+        this.emptyState?.set_icon_name(hasQuery ? 'system-search-symbolic' : 'mail-message-new-symbolic');
+        this.emptyState?.set_title(hasQuery ? 'No matching chats' : 'No chats yet');
+        this.emptyState?.set_description(hasQuery ? 'Try a different search.' : 'Start a chat to see it here.');
         this.resultsStack?.set_visible_child_name('empty');
     }
 
@@ -523,7 +385,6 @@ export class ConversationSidebar {
         this._isLoadingPage = true;
         try {
             const page = this._conversations.conversationPage(this._query, {
-                conversationType: this._mode === 'automations' ? 'cron' : 'chat',
                 offset: this._loadedCount,
                 limit: CONVERSATION_LIST_PAGE_SIZE,
             });
@@ -547,9 +408,6 @@ export class ConversationSidebar {
     }
 
     createConversationRow(conversation, hoverTarget = null) {
-        const automationJob = isCronConversation(conversation)
-            ? this._getAutomationJob(conversation.cronJobId)
-            : null;
         const rowBox = new Gtk.Box({
             orientation: Gtk.Orientation.HORIZONTAL,
             spacing: 6,
@@ -570,37 +428,14 @@ export class ConversationSidebar {
             hexpand: true,
             ellipsize: Pango.EllipsizeMode.END,
         });
-        const titleRow = new Gtk.Box({
-            orientation: Gtk.Orientation.HORIZONTAL,
-            spacing: 4,
-            hexpand: true,
-        });
-        if (isCronConversation(conversation)) {
-            const cronIcon = new Gtk.Image({
-                icon_name: 'alarm-symbolic',
-                tooltip_text: 'Automation',
-                valign: Gtk.Align.CENTER,
-            });
-            cronIcon.set_pixel_size(14);
-            cronIcon.add_css_class('cusco-automation-icon');
-            titleRow.append(cronIcon);
-        }
-        titleRow.append(title);
         const subtitle = new Gtk.Label({
-            label: isCronConversation(conversation)
-                ? [
-                    automationJob
-                        ? (automationJob.enabled ? 'Active' : 'Paused')
-                        : 'Schedule unavailable',
-                    automationJob?.schedule ?? '',
-                ].filter(Boolean).join(' · ')
-                : formatConversationUpdatedAt(conversation.updatedAt ?? conversation.createdAt),
+            label: formatConversationUpdatedAt(conversation.updatedAt ?? conversation.createdAt),
             xalign: 0,
             ellipsize: Pango.EllipsizeMode.END,
         });
         subtitle.add_css_class('caption');
         subtitle.add_css_class('dim-label');
-        box.append(titleRow);
+        box.append(title);
         box.append(subtitle);
 
         const activeDot = this._isConversationBusy(conversation.id)
@@ -635,7 +470,7 @@ export class ConversationSidebar {
 
     createConversationMenuButton(conversation, hoverTarget, options = {}) {
         const menuButton = new Gtk.MenuButton({
-            tooltip_text: isCronConversation(conversation) ? 'Automation actions' : 'Chat actions',
+            tooltip_text: 'Chat actions',
             valign: Gtk.Align.CENTER,
         });
         menuButton.set_child(createBundledIcon(MORE_VERTICAL_ICON_FILE, 'view-more-symbolic'));
@@ -660,41 +495,18 @@ export class ConversationSidebar {
             menuItems.push(item);
             menu.append(item);
         };
-        if (isCronConversation(conversation)) {
-            const automationJob = this._getAutomationJob(conversation.cronJobId);
-
-            if (automationJob?.prompt) {
-                addMenuItem('media-playback-start-symbolic', 'Run now', () => {
-                    this._callbacks.onRunAutomation(conversation.id);
-                });
-                addMenuItem('document-edit-symbolic', 'Edit automation', () => {
-                    this._callbacks.onEditAutomation(conversation.id);
-                });
-                addMenuItem(
-                    automationJob.enabled
-                        ? 'media-playback-pause-symbolic'
-                        : 'media-playback-start-symbolic',
-                    automationJob.enabled ? 'Pause automation' : 'Resume automation',
-                    () => this._callbacks.onToggleAutomation(conversation.id),
-                );
-            }
-            addMenuItem('user-trash-symbolic', 'Delete automation', () => {
-                this._callbacks.onDeleteCronConversation(conversation.id);
-            }, { destructive: true });
-        } else {
-            addMenuItem('document-edit-symbolic', 'Rename chat', () => {
-                this._callbacks.onRenameConversation(conversation.id);
-            });
-            addMenuItem('folder-documents-symbolic', 'Archive chat', () => {
-                this._callbacks.onArchiveConversation(conversation.id);
-            });
-            addMenuItem('document-save-symbolic', 'Export chat', () => {
-                this._callbacks.onExportConversation(conversation.id);
-            });
-            addMenuItem('user-trash-symbolic', 'Delete chat', () => {
-                this._callbacks.onDeleteConversation(conversation.id);
-            }, { destructive: true });
-        }
+        addMenuItem('document-edit-symbolic', 'Rename chat', () => {
+            this._callbacks.onRenameConversation(conversation.id);
+        });
+        addMenuItem('folder-documents-symbolic', 'Archive chat', () => {
+            this._callbacks.onArchiveConversation(conversation.id);
+        });
+        addMenuItem('document-save-symbolic', 'Export chat', () => {
+            this._callbacks.onExportConversation(conversation.id);
+        });
+        addMenuItem('user-trash-symbolic', 'Delete chat', () => {
+            this._callbacks.onDeleteConversation(conversation.id);
+        }, { destructive: true });
         popover.set_child(menu);
         menuButton.set_popover(popover);
         const setMenuVisible = (visible) => {

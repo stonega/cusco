@@ -768,8 +768,8 @@ export function createApplicationSettingsPage(appSettings, onChanged, options = 
     });
     composerGroup.add(sendWithEnterRow);
 
-    const automationGroup = new Adw.PreferencesGroup({
-        title: 'Automation',
+    const toolPermissionsGroup = new Adw.PreferencesGroup({
+        title: 'Tool Permissions',
     });
     const autoModeRow = new Adw.SwitchRow({
         title: 'Auto Mode',
@@ -780,7 +780,7 @@ export function createApplicationSettingsPage(appSettings, onChanged, options = 
         appSettings.setAutoModeEnabled(autoModeRow.get_active());
         onChanged?.();
     });
-    automationGroup.add(autoModeRow);
+    toolPermissionsGroup.add(autoModeRow);
 
     const providerGroup = new Adw.PreferencesGroup({
         title: 'Providers',
@@ -906,7 +906,7 @@ export function createApplicationSettingsPage(appSettings, onChanged, options = 
     accessibilityGroup.add(reducedMotionRow);
 
     page.add(composerGroup);
-    page.add(automationGroup);
+    page.add(toolPermissionsGroup);
     page.add(providerGroup);
     page.add(appearanceGroup);
     page.add(accessibilityGroup);

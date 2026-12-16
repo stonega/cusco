@@ -146,6 +146,14 @@ function usageIdentity(conversation, message) {
 }
 
 export function summarizeUsageDashboard(conversations, options = {}) {
+    const dashboard = createUsageDashboardAccumulator(options);
+    for (const conversation of Array.isArray(conversations) ? conversations : [])
+        dashboard.add(conversation, conversation?.messages);
+
+    return dashboard.finish();
+}
+
+export function createUsageDashboardAccumulator(options = {}) {
     const days = Math.max(1, Math.round(Number(options.days) || 30));
     const today = localDayTimestamp(options.now ?? new Date()) ?? localDayTimestamp(new Date());
     const startDate = new Date(today);
@@ -182,8 +190,8 @@ export function summarizeUsageDashboard(conversations, options = {}) {
         breakdown: [],
     };
 
-    for (const conversation of Array.isArray(conversations) ? conversations : []) {
-        for (const message of Array.isArray(conversation?.messages) ? conversation.messages : []) {
+    function add(conversation, messages) {
+        for (const message of Array.isArray(messages) ? messages : []) {
             const messageDay = localDayTimestamp(
                 message?.usage?.createdAt
                 ?? message?.createdAt
@@ -235,16 +243,20 @@ export function summarizeUsageDashboard(conversations, options = {}) {
         }
     }
 
-    summary.uncachedInputTokens = summary.inputTokens - summary.cachedInputTokens;
-    summary.conversationCount = conversationIds.size;
-    summary.breakdown = [...breakdownByIdentity.values()].sort((left, right) => (
-        right.totalTokens - left.totalTokens
-        || left.providerId.localeCompare(right.providerId)
-        || left.modelId.localeCompare(right.modelId)
-    ));
-    summary.providerCount = new Set(
-        summary.breakdown.map((entry) => entry.providerId),
-    ).size;
-    summary.modelCount = summary.breakdown.length;
-    return summary;
+    function finish() {
+        summary.uncachedInputTokens = summary.inputTokens - summary.cachedInputTokens;
+        summary.conversationCount = conversationIds.size;
+        summary.breakdown = [...breakdownByIdentity.values()].sort((left, right) => (
+            right.totalTokens - left.totalTokens
+            || left.providerId.localeCompare(right.providerId)
+            || left.modelId.localeCompare(right.modelId)
+        ));
+        summary.providerCount = new Set(
+            summary.breakdown.map((entry) => entry.providerId),
+        ).size;
+        summary.modelCount = summary.breakdown.length;
+        return summary;
+    }
+
+    return { add, finish };
 }

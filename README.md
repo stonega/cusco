@@ -9,7 +9,6 @@ Cusco is a native GNOME AI chat application built with GJS, GTK 4, and libadwait
 ## Features
 
 - Native GTK/libadwaita chat shell with a persistent conversation sidebar.
-- Scheduled AI automations with dedicated message histories, native task controls, and background execution through the GNOME user session.
 - Markdown transcript rendering with highlighted code blocks and copy actions.
 - Offline LaTeX math in messages, tables, and Markdown previews: `$…$` / `\(…\)` inline and `$$…$$` / `\[…\]` on their own lines, including fractions, matrices, and aligned equations.
 - Durable, revisioned artifacts with inline previews, a native side workspace, typed data/chart views, and sandboxed HTML applications.
@@ -24,6 +23,7 @@ Cusco is a native GNOME AI chat application built with GJS, GTK 4, and libadwait
 - Native standalone plugin, Skill, and MCP management with header tabs, marketplace search, manifest metadata, and confirmed install or removal actions.
 - Optional Linux-only computer use for window capture, pointer/keyboard actions, and GNOME workspace switching on Wayland.
 - GNOME integration through app actions, keyboard shortcuts, notifications, adaptive layout, high contrast/reduced motion settings, desktop actions, and Shell search provider support.
+- [Quick Prompt and desktop tasks](docs/user/desktop-tasks.md) from the keyboard, GNOME Files and the top bar.
 
 ## Current Status
 

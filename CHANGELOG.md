@@ -9,13 +9,20 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Open Quick Prompt with Super+Shift+Enter or from Files, then follow, open or stop active tasks in the GNOME top bar.
 - Add 21 chat and image models across OpenAI, Anthropic, Gemini, Kimi, Grok, and Z.ai.
 - Add Z.ai GLM-5.4 with a 1M-token context window, image input, and streamed tool calls.
 - Add Google Gemini Nano Banana 3 as a selectable image generation model.
 
 ### Changed
 
+- Reduce memory use when starting Cusco, switching between chats, opening Usage, and saving long messages.
 - Move the Gemini chat default to 3.8 Flash and the Gemini and Grok image defaults to Nano Banana 2.1 and Grok Imagine Image 2.0.
+- Move Fedora COPR publishing to the local release process; GitHub Actions no longer submits COPR builds or requires COPR credentials.
+
+### Removed
+
+- Remove Automations and its Agent Mode tools. Past results remain in Chats. To stop old scheduled commands, use `crontab -e` to remove the blocks marked `# CUSCO_CRON_BEGIN` through `# CUSCO_CRON_END`.
 
 ## [0.5.56] - 2026-10-28
 

@@ -132,7 +132,6 @@ function applyFileChanges(files, changes = []) {
 export class ArtifactManager {
     constructor(options = {}) {
         this._store = options.store ?? new ArtifactFileStore(options.storeOptions);
-        this._listeners = new Set();
         this._database = this._store.load();
         this._refreshIndexes();
     }
@@ -151,30 +150,6 @@ export class ArtifactManager {
         this._store.save(this._database);
     }
 
-    _emit(type, artifact, revision = null) {
-        const event = {
-            type,
-            artifact: cloneArtifact(artifact),
-            revision: cloneRevision(revision),
-        };
-
-        for (const listener of this._listeners) {
-            try {
-                listener(event);
-            } catch (error) {
-                logError(error, 'Artifact change listener failed');
-            }
-        }
-    }
-
-    connectChanged(listener) {
-        if (typeof listener !== 'function')
-            throw new Error('Artifact change listener must be a function.');
-
-        this._listeners.add(listener);
-        return () => this._listeners.delete(listener);
-    }
-
     listArtifacts(options = {}) {
         const conversationId = String(options.conversationId ?? '').trim();
 
@@ -189,10 +164,6 @@ export class ArtifactManager {
 
     getArtifact(artifactId) {
         return cloneArtifact(this._artifacts.get(String(artifactId ?? '').trim()));
-    }
-
-    getRevision(revisionId) {
-        return cloneRevision(this._revisions.get(String(revisionId ?? '').trim()));
     }
 
     getArtifactRevision(artifactId, revisionId = '') {
@@ -276,7 +247,6 @@ export class ArtifactManager {
             throw error;
         }
 
-        this._emit('created', artifact, revision);
         return {
             artifact: cloneArtifact(artifact),
             revision: cloneRevision(revision),
@@ -365,7 +335,6 @@ export class ArtifactManager {
             throw error;
         }
 
-        this._emit('updated', artifact, revision);
         return {
             artifact: cloneArtifact(artifact),
             revision: cloneRevision(revision),
@@ -396,7 +365,6 @@ export class ArtifactManager {
             throw error;
         }
 
-        this._emit('renamed', artifact);
         return cloneArtifact(artifact);
     }
 
@@ -419,7 +387,6 @@ export class ArtifactManager {
             throw error;
         }
 
-        this._emit(archived ? 'archived' : 'restored', artifact);
         return cloneArtifact(artifact);
     }
 

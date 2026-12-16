@@ -39,6 +39,7 @@ fi
 
 if [ ! -f "$source_dir/metadata.json" ] \
   || [ ! -f "$source_dir/extension.js" ] \
+  || [ ! -f "$source_dir/tasks.js" ] \
   || [ ! -f "$source_dir/emergencyStop.js" ] \
   || [ ! -f "$source_dir/keyNames.js" ] \
   || [ ! -f "$source_dir/indicatorStatus.js" ] \
@@ -55,6 +56,7 @@ mkdir -p "$output_dir"
     --force \
     --out-dir="$output_dir" \
     --extra-source=emergencyStop.js \
+    --extra-source=tasks.js \
     --extra-source=keyNames.js \
     --extra-source=indicatorStatus.js \
     --extra-source=windowFocus.js \

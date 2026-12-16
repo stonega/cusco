@@ -155,15 +155,15 @@ class ShellSearchProvider {
 
     ActivateResult(identifier, _terms, _timestamp) {
         this._application.activate();
-        this._application.active_window?.selectConversation(identifier);
+        this._application.mainWindow?.selectConversation(identifier);
     }
 
     LaunchSearch(terms, _timestamp) {
         this._application.activate();
-        this._application.active_window?.focusComposer();
+        this._application.mainWindow?.focusComposer();
 
         if (terms.length > 0)
-            this._application.active_window?.setComposerText(terms.join(' '));
+            this._application.mainWindow?.setComposerText(terms.join(' '));
     }
 }
 

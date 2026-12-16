@@ -67,17 +67,39 @@ DESTDIR="$PWD/rpm-root" meson install -C rpm-builddir --no-rebuild
 
 ## Release Automation
 
-Pushing a `v*` tag builds and publishes the GitHub release artifacts, then
-submits `cusco.spec` to the `stonegate/cusco` Fedora COPR project. The COPR job
-derives the package version from the tag and waits for every configured chroot
-to finish, so a failed COPR build also fails the release workflow.
+Pushing a `v*` tag builds and publishes the GitHub release artifacts. Publish
+Fedora COPR builds from your local machine after publishing each release;
+GitHub Actions does not submit COPR builds or need COPR credentials.
 
-The repository must have a GitHub Actions secret named `COPR_CONFIG`. Sign in
-to the [Fedora COPR API page](https://copr.fedorainfracloud.org/api/), copy the
-complete generated configuration, and store it as the secret value. The
-workflow writes it to the COPR CLI configuration path only for the publishing
-job. To publish or retry an existing release, run the workflow manually and
-enter its `v*` tag in the `copr_tag` input.
+Install `copr-cli` locally. Sign in to the
+[Fedora COPR API page](https://copr.fedorainfracloud.org/api/) and save the
+complete generated configuration to `~/.config/copr` with permissions `600`.
+Keep this file outside the repository. To rotate potentially exposed
+credentials, select **Generate a new token** on that page and replace the
+local configuration; generating a new token invalidates the old credentials.
+Delete the obsolete `COPR_CONFIG` secret from the repository's GitHub Actions
+settings.
+
+From the repository, submit the published tag's spec with its release version
+(replace `0.5.56` with the version being published):
+
+```sh
+(
+  set -eu
+  version=0.5.56
+  spec_dir="$(mktemp -d)"
+  trap 'rm -rf "$spec_dir"' EXIT
+  git show "v${version}:cusco.spec" > "$spec_dir/cusco.spec"
+  sed -i -E \
+    -e "s/^(Version:[[:space:]]*).*/\\1${version}/" \
+    -e 's/^(Release:[[:space:]]*).*/\11%{?dist}/' \
+    "$spec_dir/cusco.spec"
+  copr-cli build stonegate/cusco "$spec_dir/cusco.spec"
+)
+```
+
+The command waits for the configured COPR builds to finish. Resolve any build
+failures locally and retry the submission as needed.
 
 ## Schema Warnings During Install
 

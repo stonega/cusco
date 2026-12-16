@@ -539,6 +539,7 @@ export class AgentRuntime {
         try {
             const result = await this._tools.runRequest(request, {
                 conversationId: conversation.id,
+                workingDirectory: conversation.workingDirectory,
                 providerId: conversation.providerId,
                 timeoutSeconds: request.name === 'bash'
                     ? undefined

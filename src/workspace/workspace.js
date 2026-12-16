@@ -292,25 +292,6 @@ export class WorkspaceManager {
         return this.skills;
     }
 
-    addSkillPath(path, { enabled = true } = {}) {
-        const skill = loadSkillFromPath(path, {
-            source: 'custom',
-            enabled,
-        });
-        const existingIndex = this._skills.findIndex((item) => item.id === skill.id);
-        const normalized = mergeSkillState(skill, existingIndex >= 0 ? this._skills[existingIndex] : null);
-
-        normalized.enabled = enabled && !normalized.loadError;
-
-        if (existingIndex >= 0)
-            this._skills[existingIndex] = normalized;
-        else
-            this._skills.unshift(normalized);
-
-        this._persist();
-        return { ...normalized };
-    }
-
     importSkillFolder(path, { enabled = true } = {}) {
         const skill = importSkillFolder(path, {
             destinationRoot: this._cuscoSkillsPath,
@@ -363,19 +344,6 @@ export class WorkspaceManager {
         if (!skill.enabled)
             skill.selectedByDefault = false;
 
-        skill.updatedAt = now();
-        this._persist();
-        return { ...skill };
-    }
-
-    setSkillSelectedByDefault(skillId, selectedByDefault) {
-        const skill = this._getSkillRecord(skillId);
-
-        if (skill.loadError)
-            throw new Error(`Skill cannot be selected while it has a load error: ${skillId}`);
-
-        skill.enabled = skill.enabled || Boolean(selectedByDefault);
-        skill.selectedByDefault = Boolean(selectedByDefault);
         skill.updatedAt = now();
         this._persist();
         return { ...skill };

@@ -17,7 +17,7 @@ import {
 import { AssistantStreamRunner } from './chat/assistantStreamRunner.js';
 import { ConversationContextBuilder } from './chat/contextBuilder.js';
 import { ComposerUsageController } from './chat/composerUsage.js';
-import { ConversationManager } from './chat/conversation.js';
+import { ConversationManager, createTitleFromMessage } from './chat/conversation.js';
 import { ConversationActions } from './chat/conversationActions.js';
 import { ConversationSidebar } from './chat/conversationSidebar.js';
 import { MessagePresenter } from './chat/messagePresenter.js';
@@ -72,11 +72,10 @@ import { ComposerInputController } from './composer/inputController.js';
 import { GmailGoaConnector } from './connectors/gmailGoa.js';
 import { MailGoaConnector } from './connectors/mailGoa.js';
 import { ComposerMenus } from './composer/menus.js';
-import { presentAutomationDialog } from './cron/dialog.js';
-import { createAutomationTools, CronJobManager } from './cron/manager.js';
-import { CronConversationSync } from './cron/conversationSync.js';
 import { ComputerUseManager } from './computerUse/manager.js';
 import { BackgroundDesktopPreview } from './computerUse/desktopPreview.js';
+import { prepareQuickPrompt } from './quickPromptContext.js';
+import { EDITOR_MAX_HEIGHT, EDITOR_MIN_HEIGHT } from './composer/widgets.js';
 import { createComputerUseTools } from './computerUse/tools.js';
 import { HookCoordinator } from './hooks/coordinator.js';
 import { HookManager } from './hooks/manager.js';
@@ -126,16 +125,6 @@ function isGioError(error, code) {
     return typeof error?.matches === 'function' && error.matches(Gio.IOErrorEnum, code);
 }
 
-function isCancellableCancelled(cancellable) {
-    return Boolean(cancellable?.is_cancelled?.());
-}
-
-function automationError(message) {
-    const error = new Error(message);
-    error.userMessage = message;
-    return error;
-}
-
 function getProviderErrorMessage(error) {
     if (error?.userMessage)
         return error.userMessage;
@@ -147,17 +136,6 @@ function getProviderErrorMessage(error) {
         return 'The provider did not respond before the request timed out.';
 
     return 'The active provider failed while streaming.';
-}
-
-function getMessageReasoningContent(message) {
-    if (typeof message?.reasoning === 'string')
-        return message.reasoning.trim();
-
-    return String(message?.reasoning?.content ?? '').trim();
-}
-
-function isAgentReasoningMessage(message) {
-    return Boolean(message?.reasoning?.agentMode && getMessageReasoningContent(message));
 }
 
 function createComposerInputController(window) {
@@ -238,13 +216,9 @@ function createAgentRuntime(window) {
     // changing the production window, whose methods live on its prototype.
     for (const name of [
         '_appendOrUpdateAgentReasoningSegment',
-        '_updateAgentModeAssistantView',
         '_parseAgentToolCallForRuntime',
         '_createAgentToolRequest',
         '_runAgentToolRequest',
-        '_appendProviderSearchResults',
-        '_appendAgentToolCancellation',
-        '_appendAgentToolFailure',
     ]) {
         if (Object.hasOwn(window, name) && typeof window[name] === 'function')
             runtime[name] = window[name].bind(window);
@@ -298,25 +272,6 @@ function createTurnCoordinator(window) {
         schedulePendingConversationSend: call('_schedulePendingConversationSend'),
         setComposerBusy: call('_setComposerBusy'),
     });
-}
-
-function createCronConversationSync(window) {
-    const sync = new CronConversationSync({
-        cron: window._cron,
-        conversations: window._conversations,
-        getSelectionSerial: () => window._conversationSelectionSerial,
-        createDefaultConversation: () => window._createConversationWithDefaults(),
-        refreshConversationList: () => window._refreshConversationList(),
-        renderActiveConversation: () => window._renderActiveConversation(),
-    });
-
-    // Keep the window method seams usable by focused prototype smoke tests.
-    if (Object.hasOwn(window, '_ensureCronConversation'))
-        sync.ensureConversation = window._ensureCronConversation.bind(window);
-    if (Object.hasOwn(window, '_appendCronRunLogs'))
-        sync.appendRunLogs = window._appendCronRunLogs.bind(window);
-
-    return sync;
 }
 
 function createTranscriptRenderer(window) {
@@ -392,24 +347,16 @@ function createTranscriptRenderer(window) {
         onStateChanged: (state) => {
             window._isBatchRenderingConversation = state.isBatchRendering;
             window._renderedConversationId = state.renderedConversationId;
-            window._conversationRenderSourceId = state.renderSourceId;
         },
     });
 
     for (const [windowMethod, rendererMethod] of [
         ['_conversationViewFingerprint', 'conversationViewFingerprint'],
-        ['_normalizeConversationMessageStartIndex', 'normalizeMessageStartIndex'],
-        ['_createLoadEarlierMessagesRow', 'createLoadEarlierMessagesRow'],
         ['_getCachedConversationView', 'getCachedConversationView'],
         ['_captureCurrentConversationView', 'captureCurrentConversationView'],
         ['_activateConversationView', 'activateConversationView'],
         ['_touchConversationView', 'touchConversationView'],
-        ['_removeConversationView', 'removeConversationView'],
-        ['_trimConversationViewCache', 'trimConversationViewCache'],
         ['_cancelScheduledConversationRender', 'cancelScheduledConversationRender'],
-        ['_scheduleActiveConversationRender', 'scheduleActiveConversationRender'],
-        ['_finishConversationViewRender', 'finishConversationViewRender'],
-        ['_renderConversationMessagesIncrementally', 'renderConversationMessagesIncrementally'],
     ]) {
         if (Object.hasOwn(window, windowMethod) && typeof window[windowMethod] === 'function')
             renderer[rendererMethod] = window[windowMethod].bind(window);
@@ -457,30 +404,12 @@ function createMessagePresenter(window) {
     });
 
     for (const name of [
-        '_messageContentOptions',
         '_createEmptyConversationState',
         '_syncEmptyConversationState',
         '_showConversationLoadingState',
-        '_showEmptyConversationState',
         '_hideEmptyConversationState',
         '_updateEmptyConversationImage',
-        '_createKnotIcon',
-        '_createTextShimmerController',
-        '_createAgentWorkingRow',
-        '_createKnotStatusRow',
-        '_createThinkingLabelWidget',
-        '_createReasoningExpander',
-        '_createAgentReasoningSegment',
-        '_createBashOutputPreview',
-        '_createToolArtifactPreviews',
-        '_createToolResultExpander',
-        '_createMessageImageAttachmentPreviews',
-        '_createMessageImageAttachmentPreview',
-        '_shouldAnimateWelcomeMessage',
-        '_startWelcomeMessageStream',
         '_addToolMessage',
-        '_createMessageActions',
-        '_createMessageActionButton',
     ]) {
         if (Object.hasOwn(window, name) && typeof window[name] === 'function')
             presenter[name] = window[name].bind(window);
@@ -608,7 +537,6 @@ function createTurnSubmission(window) {
 
     for (const name of [
         '_drainPendingUserMessages',
-        '_preparePendingUserMessageHooks',
         '_sendQueuedUserMessages',
         '_handleQueuedUserMessageError',
     ]) {
@@ -654,7 +582,6 @@ function createPendingMessagesController(window) {
 
     for (const name of [
         '_getPendingUserMessages',
-        '_enqueuePendingUserMessage',
         '_removePendingUserMessage',
         '_createPendingUserMessageCard',
         '_renderPendingUserMessages',
@@ -667,18 +594,15 @@ function createPendingMessagesController(window) {
 }
 
 function createConversationSidebar(window) {
-    const sidebar = new ConversationSidebar({
+    return new ConversationSidebar({
         conversations: window._conversations,
         isConversationBusy: (conversationId) => window._isConversationBusy(conversationId),
-        getAutomationJob: (jobId) => window._cronConversationSync?.getJob(jobId),
         onNewChat: () => window._createNewConversation(),
-        onNewAutomation: () => window._presentNewAutomationDialog(),
         onSettings: () => window._showSettingsDialog(),
         onShowUsage: () => window._showUsagePage(),
         onShowPlugins: () => window._showPluginsPage(),
         onSelectConversation: (conversationId) => {
             window._showChatPage();
-            window._conversationSelectionSerial += 1;
             window._selectConversation(conversationId);
             window._renderActiveConversation({ deferIfUncached: true });
         },
@@ -686,38 +610,7 @@ function createConversationSidebar(window) {
         onArchiveConversation: (conversationId) => window._archiveConversation(conversationId),
         onExportConversation: (conversationId) => window._exportConversation(conversationId),
         onDeleteConversation: (conversationId) => window._confirmDeleteConversation(conversationId),
-        onDeleteCronConversation: (conversationId) => (
-            window._confirmDeleteCronJobConversation(conversationId)
-        ),
-        onEditAutomation: (conversationId) => (
-            window._presentEditAutomationDialog(conversationId)
-        ),
-        onRunAutomation: (conversationId) => window._runAutomationConversation(conversationId),
-        onToggleAutomation: (conversationId) => (
-            window._toggleAutomationConversation(conversationId)
-        ),
-        onModeChanged: (mode) => {
-            if (mode === 'chats') {
-                const hasChat = window._conversations.searchConversations('', {
-                    conversationType: 'chat',
-                    limit: 1,
-                }).length > 0;
-
-                if (!hasChat) {
-                    window._createConversationWithDefaults();
-                    window._refreshConversationList({ resetPage: true });
-                    window._renderActiveConversation();
-                }
-                return;
-            }
-
-            window._syncCronJobsWithConversations({ refreshUi: true }).catch((error) => {
-                logError(error, 'Failed to refresh automations');
-            });
-        },
     });
-
-    return sidebar;
 }
 
 function createComposerUsageController(window) {
@@ -814,7 +707,6 @@ function createConversationActions(window) {
 
     return new ConversationActions({
         conversations: window._conversations,
-        cron: window._cron,
         conversationsPendingDeletion: window._conversationsPendingDeletion ?? new Set(),
         pendingUserMessagesByConversation: window._pendingUserMessagesByConversation ?? new Map(),
         composerDraftsByConversation: window._composerDraftsByConversation ?? new Map(),
@@ -823,15 +715,12 @@ function createConversationActions(window) {
         ),
         turns: window._activeTurnsByConversation ?? new Map(),
         getParentWindow: () => window,
-        appendSystemError: call('_appendSystemError'),
         applyComposerDraft: call('_applyComposerDraft'),
         createConversationWithDefaults: call('_createConversationWithDefaults'),
-        deleteCronConversation: call('_deleteCronConversation'),
         finishAgentQuestions: call('_finishAgentQuestions'),
         isActiveConversationId: (conversationId) => (
             window._conversations.activeConversation?.id === conversationId
         ),
-        isCronConversation: call('_isCronConversation'),
         refreshConversationList: call('_refreshConversationList'),
         renderActiveConversation: call('_renderActiveConversation'),
         setFollowLatestMessage: call('_setFollowLatestMessage'),
@@ -850,6 +739,7 @@ class CuscoWindow extends Adw.ApplicationWindow {
         });
 
         this._appSettings = new AppSettingsStore();
+        this._desktopTasks = application.desktopTasks;
         this._hooks = new HookManager({
             settings: this._appSettings,
             onStatus: (message) => this._showToast?.(message),
@@ -867,7 +757,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
             onActiveChanged: (active) => this._syncComputerUseStatus(active),
             onStopRequested: () => this._stopComputerUseAndReturn(),
         });
-        this._cron = new CronJobManager();
         this._mcp = new McpManager({ workspaceManager: this._workspace });
         this._composerDraftsByConversation = new Map();
         this._pendingArtifactPresentationsByConversation = new Map();
@@ -875,17 +764,10 @@ class CuscoWindow extends Adw.ApplicationWindow {
         this._composerReferences = [];
         this._userMessageReferenceContents = new Set();
         this._composerUsageSyncSourceId = 0;
-        this._followLatestMessage = false;
-        this._scrollToBottomSourceId = 0;
-        this._scrollToBottomPasses = 0;
-        this._scrollToBottomAnimationSourceId = 0;
         this._conversationViewCache = new Map();
         this._conversationMessageStartIndexes = new Map();
-        this._conversationRenderSourceId = 0;
-        this._pendingConversationView = null;
         this._isBatchRenderingConversation = false;
         this._renderedConversationId = null;
-        this._conversationSelectionSerial = 0;
         this._animatedWelcomeMessageIds = new Set();
         this._welcomeStreamSourceIds = new Set();
         this._legacyArtifactMigrationIds = new Set();
@@ -899,6 +781,7 @@ class CuscoWindow extends Adw.ApplicationWindow {
             modelId: defaultModel?.id ?? '',
             thinkingLevel: this._appSettings.thinkingLevel,
             store: new ConversationFileStore(),
+            isConversationBusy: id => this._activeTurnsByConversation?.has(id) ?? false,
         });
         this._scrollController = createTranscriptScrollController(this);
         this._transcriptRenderer = createTranscriptRenderer(this);
@@ -963,7 +846,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
             onToast: (message) => this._showToast(message),
             workspaceManager: this._workspace,
         });
-        this._cronConversationSync = createCronConversationSync(this);
         this._composerInput = createComposerInputController(this);
         this._composerSuggestions = new ComposerSuggestions({
             workspace: this._workspace,
@@ -1031,16 +913,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         ));
         for (const tool of createMcpManagementTools(this._mcp, this._tools))
             this._tools.registerTool(tool);
-        for (const tool of createAutomationTools(this._cron, {
-            onJobChanged: (job) => this._handleCronJobChanged(job),
-            runJob: (job) => this._executeAutomation(job.id, {
-                allowPaused: true,
-                queueOnly: true,
-            }),
-            deleteJob: (job, context) => this._deleteAutomationFromTool(job, context),
-        })) {
-            this._tools.registerTool(tool);
-        }
         for (const tool of createArtifactTools(this._artifacts, {
             getConversationId: () => this._conversations.activeConversation?.id ?? '',
             onPresent: (reference, context = {}) => {
@@ -1103,7 +975,7 @@ class CuscoWindow extends Adw.ApplicationWindow {
                         this._conversations.persistAsync?.() ?? this._conversations.persist(),
                     ).finally(() => {
                         this._canCloseAfterPersistence = true;
-                        this.close();
+                        this.closeAfterTask();
                     });
                 }
 
@@ -1111,7 +983,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
             }
 
             this._stopAllConversations();
-            this._cronConversationSync.dispose();
             this._providerConfigs.dispose();
             this._composerSuggestions.dispose();
             this._conversationSidebar?.dispose();
@@ -1200,11 +1071,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
 
         if (defaultProvider)
             this.focusComposer();
-
-        this._syncCronJobsWithConversations({ refreshUi: true }).catch((error) => {
-            logError(error, 'Failed to sync automations');
-        });
-        this._startCronLogSync();
     }
 
     get _pendingAttachments() {
@@ -1271,7 +1137,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
             shrink_end_child: false,
             resize_start_child: false,
         });
-        this._split = split;
         split.add_css_class('cusco-shell-paned');
 
         split.set_start_child(this._createSidebar());
@@ -1369,22 +1234,10 @@ class CuscoWindow extends Adw.ApplicationWindow {
         this._conversationSidebar = createConversationSidebar(this);
         this._sidebar = this._conversationSidebar.widget;
         this._newChatButton = this._conversationSidebar.newChatButton;
-        this._sidebarTitle = this._conversationSidebar.title;
         this._mainMenuButton = this._conversationSidebar.mainMenuButton;
         this._chatSearch = this._conversationSidebar.search;
-        this._conversationListModel = this._conversationSidebar.listModel;
         this._conversationSelectionModel = this._conversationSidebar.selectionModel;
         this._conversationList = this._conversationSidebar.list;
-        this._conversationListScroller = this._conversationSidebar.scroller;
-        this._conversationSidebar.setMode(
-            this._isCronConversation(this._conversations.activeConversation)
-                ? 'automations'
-                : 'chats',
-            {
-                preserveSelection: true,
-                selectConversation: false,
-            },
-        );
         return this._sidebar;
     }
 
@@ -1449,10 +1302,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         this._pluginsPage.refresh();
     }
 
-    _applyUsageDashboard(usage, options = {}) {
-        this._usagePage.applyUsage(usage, options);
-    }
-
     _createChatSurface() {
         this._chatSurfaceBuilder ??= createChatSurfaceBuilder(this);
         return this._chatSurfaceBuilder._createChatSurface();
@@ -1467,10 +1316,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
 
     _createNewConversation() {
         this._showChatPage();
-        this._conversationSidebar?.setMode('chats', {
-            preserveSelection: true,
-            selectConversation: false,
-        });
         const activeConversation = this._conversations.activeConversation;
         const transientConversation = this._conversations.allConversations.find((conversation) => (
             !conversation.archived
@@ -1479,7 +1324,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
 
         if (transientConversation) {
             if (transientConversation.id !== activeConversation?.id) {
-                this._conversationSelectionSerial += 1;
                 this._selectConversation(transientConversation.id);
                 this._refreshConversationList();
             }
@@ -1493,7 +1337,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         const modelId = activeConversation?.modelId;
         const thinkingLevel = activeConversation?.thinkingLevel ?? this._appSettings.thinkingLevel;
 
-        this._conversationSelectionSerial += 1;
         this._prepareComposerForConversationChange();
         const conversation = this._createConversationWithDefaults({
             providerId,
@@ -1508,6 +1351,64 @@ class CuscoWindow extends Adw.ApplicationWindow {
 
     createNewConversation() {
         this._createNewConversation();
+    }
+
+    closeAfterTask() {
+        // Gtk.Window.close() ignores windows that have never been realized.
+        if (this.get_realized())
+            this.close();
+        else if (!this.emit('close-request'))
+            this.destroy();
+    }
+
+    sendQuickPrompt(draft) {
+        if (this._closePersistencePromise)
+            throw new Error('Cusco is closing. Try again in a moment.');
+        const previous = this._conversations.activeConversation;
+        const { text, attachments, agent, workingDirectory } = prepareQuickPrompt(
+            draft, this._composerAttachments,
+        );
+        const wasVisible = this.get_visible();
+        this._prepareComposerForConversationChange();
+        const chat = this._createConversationWithDefaults({
+            title: createTitleFromMessage(draft.text),
+            providerId: previous?.providerId,
+            modelId: previous?.modelId,
+            thinkingLevel: previous?.thinkingLevel,
+            agentModeEnabled: agent,
+            workingDirectory,
+        });
+        this._applyComposerDraft();
+        this._renderActiveConversation();
+        if (!this._providerConfigs.isProviderAvailable(chat.providerId)) {
+            this._applyComposerDraft({ text, attachments });
+            this.selectConversation(chat.id);
+            this._ensureConversationProviderAvailable(chat);
+            return;
+        }
+
+        const result = this._sendMessage(text, [], attachments);
+        const turn = this._activeTurnsByConversation.get(chat.id);
+        if (turn) {
+            turn.quickPrompt = true;
+            this._desktopTasks?.sync();
+        }
+        if (wasVisible && previous) {
+            this._selectConversation(previous.id);
+            this._renderActiveConversation();
+        }
+        result.catch(error => {
+            this._appendSystemError(error.userMessage ?? error.message, chat.id);
+        }).finally(() => {
+            if (this._closePersistencePromise)
+                return;
+            if (this._conversations.isConversationTransient(chat.id)) {
+                this.selectConversation(chat.id);
+                return;
+            }
+            if (!this.get_visible() && !this._activeTurnsByConversation.size)
+                this.closeAfterTask();
+        });
     }
 
     showSettings() {
@@ -1615,7 +1516,9 @@ class CuscoWindow extends Adw.ApplicationWindow {
     _requestAgentQuestions(questions, options = {}) {
         this._agentQuestions ??= createAgentQuestionSessions(this);
         this._activeQuestionSessionsByConversation = this._agentQuestions.sessions;
-        return this._agentQuestions.request(questions, options);
+        const result = this._agentQuestions.request(questions, options);
+        const id = options.conversationId || this._conversations.activeConversation?.id;
+        return this._desktopTasks?.wait(id, 'Cusco needs your answer', result) ?? result;
     }
 
     _activeQuestionSessionForConversation(conversationId) {
@@ -1646,9 +1549,9 @@ class CuscoWindow extends Adw.ApplicationWindow {
         this._composerHint?.set_visible(!active);
         this._attachmentRow?.set_visible(active ? false : this._pendingAttachments.length > 0);
         this._pendingUserMessagesRow?.set_visible(false);
-        this._composer?.set_bottom_margin(active ? 8 : 26);
-        this._composerScroller?.set_min_content_height(active ? 48 : 88);
-        this._composerScroller?.set_max_content_height(active ? 120 : 176);
+        this._composer?.set_bottom_margin(active ? 8 : 4);
+        this._composerScroller?.set_min_content_height(active ? 48 : EDITOR_MIN_HEIGHT);
+        this._composerScroller?.set_max_content_height(active ? 120 : EDITOR_MAX_HEIGHT);
         this._composerPlaceholder?.set_label(active ? 'Type a custom answer' : 'Message Cusco');
 
         if (active) {
@@ -1821,32 +1724,12 @@ class CuscoWindow extends Adw.ApplicationWindow {
         }
     }
 
-    _skillSuggestionItems() {
-        return this._composerSuggestions._skillItems();
-    }
-
-    _artifactSuggestionItems() {
-        return this._composerSuggestions._artifactItems();
-    }
-
-    _itemsForComposerTrigger(trigger) {
-        return this._composerSuggestions._itemsForTrigger(trigger);
-    }
-
-    _composerTriggerKey(trigger) {
-        return this._composerSuggestions._triggerKey(trigger);
-    }
-
     _scheduleComposerSuggestionRefresh() {
         this._composerSuggestions.scheduleRefresh();
     }
 
     _refreshComposerSuggestions() {
         this._composerSuggestions.refresh();
-    }
-
-    _renderComposerSuggestions() {
-        this._composerSuggestions._render();
     }
 
     _isComposerSuggestionPanelVisible() {
@@ -1863,10 +1746,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
 
     _handleComposerSuggestionKey(keyval) {
         return this._composerSuggestions.handleKey(keyval);
-    }
-
-    _insertComposerSuggestion(suggestion) {
-        this._composerSuggestions.insert(suggestion);
     }
 
     _deleteComposerReferenceAtCursor(keyval) {
@@ -1957,11 +1836,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return this._pendingMessages._getPendingUserMessages(conversationId);
     }
 
-    _enqueuePendingUserMessage(text, references = [], conversationId = this._pendingConversationId()) {
-        this._pendingMessages ??= createPendingMessagesController(this);
-        return this._pendingMessages._enqueuePendingUserMessage(text, references, conversationId);
-    }
-
     _enqueuePendingUserMessageWithHooks(
         text,
         references = [],
@@ -1997,14 +1871,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
             return;
 
         this._showChatPage();
-        this._conversationSidebar?.setMode(
-            this._isCronConversation(conversation) ? 'automations' : 'chats',
-            {
-                preserveSelection: true,
-                selectConversation: false,
-            },
-        );
-        this._conversationSelectionSerial += 1;
         this._selectConversation(conversationId);
         this._refreshConversationList();
         this._renderActiveConversation({ deferIfUncached: true });
@@ -2086,6 +1952,7 @@ class CuscoWindow extends Adw.ApplicationWindow {
     }
 
     _syncComputerUseStatus(active) {
+        this._desktopTasks?.sync();
         this._backgroundDesktopPreview?.sync();
         if (this._computerUseStopButton) {
             this._computerUseStopAnchor.set_visible(Boolean(active)
@@ -2223,251 +2090,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         });
     }
 
-    _automationRecordForConversation(conversationId) {
-        const conversation = this._conversations.getConversation(conversationId);
-
-        if (!conversation || !this._isCronConversation(conversation))
-            return null;
-
-        const job = this._cronConversationSync?.getJob(conversation.cronJobId) ?? null;
-        return job ? { conversation, job } : null;
-    }
-
-    _selectAutomationConversation(jobId) {
-        const conversation = this._findCronConversation(jobId);
-
-        if (!conversation)
-            return false;
-
-        this._showChatPage();
-        this._conversationSidebar?.setMode('automations', {
-            preserveSelection: true,
-            selectConversation: false,
-        });
-        this._conversationSelectionSerial += 1;
-        this._selectConversation(conversation.id);
-        this._refreshConversationList({ resetPage: true });
-        this._renderActiveConversation({ deferIfUncached: true });
-        return true;
-    }
-
-    _presentNewAutomationDialog() {
-        presentAutomationDialog(this, {
-            onSave: async (input) => {
-                const job = await this._cron.createJob(input);
-                await this._handleCronJobChanged(job);
-                this._selectAutomationConversation(job.id);
-                this._showToast('Automation created');
-            },
-        });
-    }
-
-    _presentEditAutomationDialog(conversationId) {
-        const record = this._automationRecordForConversation(conversationId);
-
-        if (!record?.job?.prompt) {
-            this._showToast('This legacy command job cannot be edited as an automation.');
-            return;
-        }
-
-        presentAutomationDialog(this, {
-            job: record.job,
-            onSave: async (input) => {
-                const job = await this._cron.updateJob(record.job.id, input);
-                await this._handleCronJobChanged(job);
-                this._selectAutomationConversation(job.id);
-                this._showToast('Automation updated');
-            },
-        });
-    }
-
-    _toggleAutomationConversation(conversationId) {
-        const record = this._automationRecordForConversation(conversationId);
-
-        if (!record)
-            return;
-
-        this._cron.setJobEnabled(record.job.id, !record.job.enabled).then(async (job) => {
-            await this._handleCronJobChanged(job);
-            this._showToast(job.enabled ? 'Automation resumed' : 'Automation paused');
-        }).catch((error) => {
-            logError(error, 'Failed to change automation status');
-            this._appendSystemError(error.userMessage ?? error.message, conversationId);
-        });
-    }
-
-    _runAutomationConversation(conversationId) {
-        const record = this._automationRecordForConversation(conversationId);
-
-        if (!record)
-            return;
-
-        this._showToast('Automation started');
-        this._executeAutomation(record.job.id, {
-            allowPaused: true,
-            waitForQueued: false,
-        }).then((result) => {
-            if (result.queued)
-                this._showToast('Automation queued');
-            else
-                this._showToast('Automation finished');
-        }).catch((error) => {
-            logError(error, 'Failed to run automation');
-            this._showToast(error.userMessage ?? error.message);
-        });
-    }
-
-    _waitForAutomationMessage(conversationId, messageId) {
-        return new Promise((resolve) => {
-            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
-                const stillQueued = this._getPendingUserMessages(conversationId)
-                    .some((message) => message.id === messageId);
-
-                if (stillQueued || this._isConversationBusy(conversationId))
-                    return GLib.SOURCE_CONTINUE;
-
-                resolve();
-                return GLib.SOURCE_REMOVE;
-            });
-        });
-    }
-
-    async _deleteAutomationFromTool(job, context = {}) {
-        const conversation = this._findCronConversation(job.id);
-
-        if (conversation && conversation.id === context.conversationId) {
-            throw automationError(
-                'An automation cannot delete its own active conversation. Delete it from another chat or the sidebar.',
-            );
-        }
-
-        await this._cron.deleteJob(job.id);
-
-        if (conversation)
-            await this._deleteConversationAfterStopping(conversation.id);
-
-        await this._handleCronJobChanged(job);
-    }
-
-    async _executeAutomation(jobId, options = {}) {
-        this._cronConversationSync ??= createCronConversationSync(this);
-        const status = await this._cronConversationSync.sync({ refreshUi: true });
-
-        if (!status.available)
-            throw automationError(status.error || 'Automations are unavailable.');
-
-        const job = status.jobs.find((item) => item.id === jobId);
-
-        if (!job)
-            throw automationError(`Automation does not exist: ${jobId}`);
-        if (!job.prompt)
-            throw automationError('This scheduled job does not contain an AI prompt.');
-        if (!job.enabled && !options.allowPaused)
-            throw automationError(`Automation is paused: ${job.title}`);
-
-        const { conversation } = this._cronConversationSync.ensureConversation(job);
-        const pendingMessage = this._enqueuePendingUserMessage(job.prompt, [], conversation.id);
-
-        if (!pendingMessage)
-            throw automationError('The automation prompt could not be queued.');
-
-        pendingMessage.automationJobId = job.id;
-
-        // Tool calls must release the tool queue before the automation can use tools.
-        if (options.queueOnly) {
-            this._schedulePendingConversationSend();
-            return { conversationId: conversation.id, queued: true };
-        }
-
-        if (this._isConversationBusy(conversation.id)) {
-            this._schedulePendingConversationSend();
-
-            if (options.waitForQueued !== false)
-                await this._waitForAutomationMessage(conversation.id, pendingMessage.id);
-
-            return { conversationId: conversation.id, queued: true };
-        }
-
-        try {
-            const sent = await this._sendQueuedUserMessages(conversation.id);
-
-            if (!sent)
-                throw automationError('The automation could not start with the selected provider.');
-
-            return { conversationId: conversation.id, queued: false };
-        } catch (error) {
-            const pending = this._getPendingUserMessages(conversation.id)
-                .filter((message) => message.id !== pendingMessage.id);
-
-            if (pending.length > 0)
-                this._pendingUserMessagesByConversation.set(conversation.id, pending);
-            else
-                this._pendingUserMessagesByConversation.delete(conversation.id);
-
-            this._renderPendingUserMessages();
-            this._appendSystemError(
-                `Automation failed: ${error.userMessage ?? error.message}`,
-                conversation.id,
-            );
-            throw error;
-        }
-    }
-
-    async runAutomation(jobId) {
-        return await this._executeAutomation(String(jobId ?? '').trim());
-    }
-
-    async _handleCronJobChanged(_job) {
-        this._cronConversationSync ??= createCronConversationSync(this);
-        await this._cronConversationSync.sync({ refreshUi: true });
-        this._refreshConversationList();
-    }
-
-    _startCronLogSync() {
-        this._cronConversationSync ??= createCronConversationSync(this);
-        this._cronConversationSync.start();
-    }
-
-    _stopCronLogSync() {
-        this._cronConversationSync ??= createCronConversationSync(this);
-        this._cronConversationSync.stop();
-    }
-
-    async _syncCronJobsWithConversations(options = {}) {
-        this._cronConversationSync ??= createCronConversationSync(this);
-        return await this._cronConversationSync.sync(options);
-    }
-
-    _ensureCronConversation(job) {
-        this._cronConversationSync ??= createCronConversationSync(this);
-        return this._cronConversationSync.ensureConversation(job);
-    }
-
-    _findCronConversation(jobId) {
-        this._cronConversationSync ??= createCronConversationSync(this);
-        return this._cronConversationSync.findConversation(jobId);
-    }
-
-    _deleteCronConversation(jobId) {
-        this._cronConversationSync ??= createCronConversationSync(this);
-        this._cronConversationSync.deleteConversation(jobId);
-
-        if (this._conversationSidebar?.mode === 'automations')
-            this._conversationSidebar.setMode('automations');
-    }
-
-    _appendCronRunLogs(job, conversation) {
-        return this._cronConversationSync.appendRunLogs(job, conversation);
-    }
-
-    _formatCronJobCreatedMessage(job) {
-        return this._cronConversationSync.formatJobCreatedMessage(job);
-    }
-
-    _formatCronRunMessage(job, run) {
-        return this._cronConversationSync.formatRunMessage(job, run);
-    }
-
     _streamPresentationPreferences() {
         return {
             streamAnimationStyle: () => this._appSettings.streamAnimationStyle,
@@ -2580,11 +2202,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return this._turnSubmission._handleQueuedUserMessageError(error, conversationId);
     }
 
-    _preparePendingUserMessageHooks(conversation, cancellable) {
-        this._turnSubmission ??= createTurnSubmission(this);
-        return this._turnSubmission._preparePendingUserMessageHooks(conversation, cancellable);
-    }
-
     _sendQueuedUserMessages(conversationId) {
         this._turnSubmission ??= createTurnSubmission(this);
         return this._turnSubmission._sendQueuedUserMessages(conversationId);
@@ -2623,16 +2240,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
     _runUserPromptHooks(conversation, prompt, cancellable) {
         this._hookCoordinator ??= createHookCoordinator(this);
         return this._hookCoordinator._runUserPromptHooks(conversation, prompt, cancellable);
-    }
-
-    _hookToolInput(request, options = {}) {
-        this._hookCoordinator ??= createHookCoordinator(this);
-        return this._hookCoordinator._hookToolInput(request, options);
-    }
-
-    _requestWithHookInput(request, updatedInput) {
-        this._hookCoordinator ??= createHookCoordinator(this);
-        return this._hookCoordinator._requestWithHookInput(request, updatedInput);
     }
 
     _authorizeToolRequestWithHooks(request, conversation, cancellable) {
@@ -2682,16 +2289,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return this._requestedToolRunner._appendToolOutputChunk(runningTool, chunk);
     }
 
-    _updateRunningToolMessage(conversationId, runningTool, content, toolCall) {
-        this._requestedToolRunner ??= createRequestedToolRunner(this);
-        return this._requestedToolRunner._updateRunningToolMessage(
-            conversationId,
-            runningTool,
-            content,
-            toolCall,
-        );
-    }
-
     _completeRunningToolMessage(conversationId, runningTool, result, status, options = {}) {
         this._requestedToolRunner ??= createRequestedToolRunner(this);
         return this._requestedToolRunner._completeRunningToolMessage(
@@ -2732,52 +2329,16 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return this._requestedToolRunner._promptSudoPassword(command, cancellable);
     }
 
-    _activeProviderSupportsImageAttachments() {
-        return this._composerAttachments.supportsImages();
-    }
-
-    _imageAttachCapability() {
-        return this._composerAttachments.imageAttachCapability();
-    }
-
     _openImageViewer(image) {
         return this._composerAttachments.openImageViewer(image);
-    }
-
-    _attachEditedImageToComposer(path, attachmentToReplace = null) {
-        return this._composerAttachments.attachEditedImage(path, attachmentToReplace);
-    }
-
-    _activeImageAttachmentUnsupportedMessage() {
-        return this._composerAttachments.unsupportedMessage();
     }
 
     _pasteClipboardContentIfAvailable() {
         return this._composerAttachments.pasteClipboardContent();
     }
 
-    _pasteClipboardImageIfAvailable() {
-        return this._composerAttachments.pasteClipboardImage();
-    }
-
-    _pasteClipboardTextIfAvailable() {
-        return this._composerAttachments.pasteClipboardText();
-    }
-
-    _handlePastedText(text) {
-        return this._composerAttachments.handlePastedText(text);
-    }
-
-    _insertPastedComposerText(text) {
-        this._composerAttachments.insertPastedText(text);
-    }
-
     _attachFileContext() {
         this._composerAttachments.attachFile();
-    }
-
-    _createAttachmentFromPath(path) {
-        return this._composerAttachments.createAttachmentFromPath(path);
     }
 
     _createAttachmentsForComposerReferences(references, existingAttachments = []) {
@@ -2791,20 +2352,8 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return this._composerAttachments.consume();
     }
 
-    _discardPendingImageAttachmentsIfUnsupportedProvider() {
-        this._composerAttachments.discardUnsupportedImages();
-    }
-
-    _removePendingAttachment(index) {
-        this._composerAttachments.remove(index);
-    }
-
     _updateAttachmentLabel() {
         this._composerAttachments.updatePreview();
-    }
-
-    _createPendingAttachmentPreview(attachment, index) {
-        return this._composerAttachments.createPendingPreview(attachment, index);
     }
 
     _createAttachmentPreviewCard(attachment, options = {}) {
@@ -2813,14 +2362,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
 
     _formatUserMessageContent(text, attachments) {
         return this._composerAttachments.formatUserMessageContent(text, attachments);
-    }
-
-    _finalizeCancelledAssistantResponse(conversation, assistantView) {
-        this._assistantStreamRunner ??= createAssistantStreamRunner(this);
-        return this._assistantStreamRunner._finalizeCancelledAssistantResponse(
-            conversation,
-            assistantView,
-        );
     }
 
     _streamAssistantResponse(conversationId, options = {}) {
@@ -2866,11 +2407,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return await this._agentRuntime._runAgentModeResponse(...args);
     }
 
-    _updateAgentModeAssistantView(...args) {
-        this._agentRuntime ??= createAgentRuntime(this);
-        return this._agentRuntime._updateAgentModeAssistantView(...args);
-    }
-
     _parseAgentToolCallForRuntime(...args) {
         this._agentRuntime ??= createAgentRuntime(this);
         return this._agentRuntime._parseAgentToolCallForRuntime(...args);
@@ -2886,21 +2422,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return await this._agentRuntime._runAgentToolRequest(...args);
     }
 
-    _appendProviderSearchResults(...args) {
-        this._agentRuntime ??= createAgentRuntime(this);
-        return this._agentRuntime._appendProviderSearchResults(...args);
-    }
-
-    _appendAgentToolCancellation(...args) {
-        this._agentRuntime ??= createAgentRuntime(this);
-        return this._agentRuntime._appendAgentToolCancellation(...args);
-    }
-
-    _appendAgentToolFailure(...args) {
-        this._agentRuntime ??= createAgentRuntime(this);
-        return this._agentRuntime._appendAgentToolFailure(...args);
-    }
-
     _beginActiveTurn(conversationId = null, cancellable = null, options = {}) {
         this._turnCoordinator ??= createTurnCoordinator(this);
         const turn = this._turnCoordinator.begin(conversationId, cancellable, options);
@@ -2910,20 +2431,20 @@ class CuscoWindow extends Adw.ApplicationWindow {
 
     _finishActiveTurn(cancellable, options = {}) {
         this._turnCoordinator ??= createTurnCoordinator(this);
-        return this._turnCoordinator.finish(cancellable, {
+        const [id, turn] = this._turnCoordinator.entryForCancellable(cancellable) ?? [];
+        this._turnCoordinator.finish(cancellable, {
             ...options,
             hasConversationStack: Boolean(this._conversationStack),
         });
+        if (this._desktopTasks && id && !cancellable.is_cancelled()
+            && (turn.quickPrompt || this._conversations.getConversation(id)?.agentModeEnabled)
+            && !this._conversations.isConversationTransient(id))
+            this._desktopTasks.notify(id, 'Cusco task finished');
     }
 
     _stopActiveConversation() {
         this._turnCoordinator ??= createTurnCoordinator(this);
         return this._turnCoordinator.stopActive();
-    }
-
-    _stopConversation(conversationId) {
-        this._turnCoordinator ??= createTurnCoordinator(this);
-        return this._turnCoordinator.stop(conversationId);
     }
 
     _stopAllConversations() {
@@ -3149,10 +2670,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return this._conversationContext.injectSkillContext(conversation);
     }
 
-    _buildArtifactReferenceContext(conversation) {
-        return this._conversationContext.buildArtifactReferenceContext(conversation);
-    }
-
     _buildProviderMessages(conversation, skills, options = {}) {
         return this._conversationContext.buildProviderMessages(conversation, skills, options);
     }
@@ -3161,14 +2678,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return this._conversationContext.maybeAutoCompactConversation(
             conversation,
             skills,
-            cancellable,
-        );
-    }
-
-    _generateContextCompactionSummary(conversation, compaction, cancellable) {
-        return this._conversationContext.generateContextCompactionSummary(
-            conversation,
-            compaction,
             cancellable,
         );
     }
@@ -3228,18 +2737,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         this._chatSelection.populateProviders();
     }
 
-    _syncProviderSelectorVisibility(hasEnabledProviders) {
-        this._chatSelection.syncVisibility(hasEnabledProviders);
-    }
-
-    _populateModelPicker(providerId, selectedModelId = null) {
-        this._chatSelection.populateModels(providerId, selectedModelId);
-    }
-
-    _populateThinkingLevelPicker(conversation) {
-        this._chatSelection.populateThinkingLevels(conversation);
-    }
-
     _createProviderPicker() {
         return this._chatSelection.createProviderPicker();
     }
@@ -3263,21 +2760,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return this._composerMenus._refreshPromptMenu();
     }
 
-    _insertPrompt(prompt) {
-        this._composerMenus ??= createComposerMenus(this);
-        return this._composerMenus._insertPrompt(prompt);
-    }
-
-    _promptForPromptVariables(prompt, variables) {
-        this._composerMenus ??= createComposerMenus(this);
-        return this._composerMenus._promptForPromptVariables(prompt, variables);
-    }
-
-    _insertPromptContent(content) {
-        this._composerMenus ??= createComposerMenus(this);
-        return this._composerMenus._insertPromptContent(content);
-    }
-
     _syncProviderControls(conversation) {
         this._chatSelection.sync(conversation);
     }
@@ -3294,10 +2776,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         this._chatSelection.handleSkillsChanged();
     }
 
-    _resolveThinkingLevelForSelection(providerId, modelId, currentLevel) {
-        return this._chatSelection.resolveThinkingLevel(providerId, modelId, currentLevel);
-    }
-
     _handleThinkingLevelChanged() {
         this._chatSelection.handleThinkingLevelChanged();
     }
@@ -3311,15 +2789,8 @@ class CuscoWindow extends Adw.ApplicationWindow {
     }
 
     _refreshConversationList(options = {}) {
+        this._desktopTasks?.sync();
         this._conversationSidebar?.refresh(options);
-    }
-
-    _maybeLoadNextConversationListPage() {
-        this._conversationSidebar?.maybeLoadNextPage();
-    }
-
-    _isCronConversation(conversation) {
-        return conversation?.conversationType === 'cron' && Boolean(conversation.cronJobId);
     }
 
     _createConversationRow(conversation, hoverTarget = null) {
@@ -3357,11 +2828,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return this._conversationActions._exportConversation(conversationId);
     }
 
-    _saveConversationExport(conversation, format) {
-        this._conversationActions ??= createConversationActions(this);
-        return this._conversationActions._saveConversationExport(conversation, format);
-    }
-
     _confirmDeleteConversation(conversationId) {
         this._conversationActions ??= createConversationActions(this);
         return this._conversationActions._confirmDeleteConversation(conversationId);
@@ -3372,11 +2838,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return this._conversationActions._deleteConversationAfterStopping(conversationId);
     }
 
-    _confirmDeleteCronJobConversation(conversationId) {
-        this._conversationActions ??= createConversationActions(this);
-        return this._conversationActions._confirmDeleteCronJobConversation(conversationId);
-    }
-
     _createConversationView() {
         this._transcriptRenderer ??= createTranscriptRenderer(this);
         return this._transcriptRenderer.createConversationView();
@@ -3385,24 +2846,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
     _conversationViewFingerprint(conversation) {
         this._transcriptRenderer ??= createTranscriptRenderer(this);
         return this._transcriptRenderer.conversationViewFingerprint(conversation);
-    }
-
-    _normalizeConversationMessageStartIndex(conversation, requestedStartIndex) {
-        this._transcriptRenderer ??= createTranscriptRenderer(this);
-        return this._transcriptRenderer.normalizeMessageStartIndex(
-            conversation,
-            requestedStartIndex,
-        );
-    }
-
-    _conversationMessageStartIndex(conversation) {
-        this._transcriptRenderer ??= createTranscriptRenderer(this);
-        return this._transcriptRenderer.messageStartIndex(conversation);
-    }
-
-    _createLoadEarlierMessagesRow(conversation, startIndex) {
-        this._transcriptRenderer ??= createTranscriptRenderer(this);
-        return this._transcriptRenderer.createLoadEarlierMessagesRow(conversation, startIndex);
     }
 
     _getCachedConversationView(conversation) {
@@ -3425,40 +2868,9 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return this._transcriptRenderer.touchConversationView(entry);
     }
 
-    _removeConversationView(entry) {
-        this._transcriptRenderer ??= createTranscriptRenderer(this);
-        return this._transcriptRenderer.removeConversationView(entry);
-    }
-
-    _trimConversationViewCache() {
-        this._transcriptRenderer ??= createTranscriptRenderer(this);
-        return this._transcriptRenderer.trimConversationViewCache();
-    }
-
     _cancelScheduledConversationRender() {
         this._transcriptRenderer ??= createTranscriptRenderer(this);
         return this._transcriptRenderer.cancelScheduledConversationRender();
-    }
-
-    _scheduleActiveConversationRender(conversation) {
-        this._transcriptRenderer ??= createTranscriptRenderer(this);
-        return this._transcriptRenderer.scheduleActiveConversationRender(conversation);
-    }
-
-    _finishConversationViewRender(conversation, entry, staleEntry, options = {}) {
-        this._transcriptRenderer ??= createTranscriptRenderer(this);
-        return this._transcriptRenderer.finishConversationViewRender(conversation, entry, staleEntry, options);
-    }
-
-    _renderConversationMessagesIncrementally(conversation, entry, staleEntry, messages, options = {}) {
-        this._transcriptRenderer ??= createTranscriptRenderer(this);
-        return this._transcriptRenderer.renderConversationMessagesIncrementally(
-            conversation,
-            entry,
-            staleEntry,
-            messages,
-            options,
-        );
     }
 
     _renderActiveConversation(options = {}) {
@@ -3530,11 +2942,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         this._mainMenuButton.set_sensitive(true);
     }
 
-    _messageContentOptions(options = {}) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._messageContentOptions(options);
-    }
-
     _createEmptyConversationState() {
         this._messagePresenter ??= createMessagePresenter(this);
         return this._messagePresenter._createEmptyConversationState();
@@ -3550,11 +2957,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return this._messagePresenter._showConversationLoadingState();
     }
 
-    _showEmptyConversationState() {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._showEmptyConversationState();
-    }
-
     _hideEmptyConversationState() {
         this._messagePresenter ??= createMessagePresenter(this);
         return this._messagePresenter._hideEmptyConversationState();
@@ -3565,76 +2967,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
         return this._messagePresenter._updateEmptyConversationImage();
     }
 
-    _createKnotIcon(options = {}) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createKnotIcon(options);
-    }
-
-    _createTextShimmerController(label) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createTextShimmerController(label);
-    }
-
-    _createAgentWorkingRow(startedAt = GLib.get_monotonic_time()) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createAgentWorkingRow(startedAt);
-    }
-
-    _createKnotStatusRow(text = '', options = {}) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createKnotStatusRow(text, options);
-    }
-
-    _createThinkingLabelWidget(isActive) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createThinkingLabelWidget(isActive);
-    }
-
-    _createReasoningExpander(contentOrFactory, options = {}) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createReasoningExpander(contentOrFactory, options);
-    }
-
-    _createAgentReasoningSegment(message, options = {}) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createAgentReasoningSegment(message, options);
-    }
-
-    _createBashOutputPreview(initialOutput = '') {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createBashOutputPreview(initialOutput);
-    }
-
-    _createToolArtifactPreviews() {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createToolArtifactPreviews();
-    }
-
-    _createToolResultExpander(message, options = {}) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createToolResultExpander(message, options);
-    }
-
-    _createMessageImageAttachmentPreviews(message, role) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createMessageImageAttachmentPreviews(message, role);
-    }
-
-    _createMessageImageAttachmentPreview(attachment) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createMessageImageAttachmentPreview(attachment);
-    }
-
-    _shouldAnimateWelcomeMessage(message) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._shouldAnimateWelcomeMessage(message);
-    }
-
-    _startWelcomeMessageStream(messageView, content) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._startWelcomeMessageStream(messageView, content);
-    }
-
     _addMessage(body, kind, message = null, options = {}) {
         this._messagePresenter ??= createMessagePresenter(this);
         return this._messagePresenter._addMessage(body, kind, message, options);
@@ -3643,26 +2975,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
     _addToolMessage(message) {
         this._messagePresenter ??= createMessagePresenter(this);
         return this._messagePresenter._addToolMessage(message);
-    }
-
-    _createMessageActions(message) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createMessageActions(message);
-    }
-
-    _createMessageActionButton(iconName, tooltipText, onClicked, options = {}) {
-        this._messagePresenter ??= createMessagePresenter(this);
-        return this._messagePresenter._createMessageActionButton(
-            iconName,
-            tooltipText,
-            onClicked,
-            options,
-        );
-    }
-
-    _handleChatActionError(error) {
-        this._messageActions ??= createMessageActions(this);
-        return this._messageActions._handleChatActionError(error);
     }
 
     _editMessage(message) {
@@ -3727,26 +3039,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
     _setFollowLatestMessage(enabled, options = {}) {
         this._scrollController ??= createTranscriptScrollController(this);
         return this._scrollController.setFollowLatest(enabled, options);
-    }
-
-    _stopScrollToBottomAnimation() {
-        this._scrollController ??= createTranscriptScrollController(this);
-        return this._scrollController.stopAnimation();
-    }
-
-    _getScrollToBottomValue() {
-        this._scrollController ??= createTranscriptScrollController(this);
-        return this._scrollController.getBottomValue();
-    }
-
-    _animateScrollToBottom() {
-        this._scrollController ??= createTranscriptScrollController(this);
-        return this._scrollController.animateToBottom();
-    }
-
-    _queueScrollToBottomPass() {
-        this._scrollController ??= createTranscriptScrollController(this);
-        return this._scrollController.queueBottomPass();
     }
 
     _scrollToBottom(options = {}) {

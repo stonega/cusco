@@ -6,7 +6,7 @@ import Pango from 'gi://Pango?version=1.0';
 
 import { getProviderGIcon } from '../providers/icons.js';
 import { createProviderIconPileView } from './providerIconPileView.js';
-import { summarizeUsageDashboard } from './usage.js';
+import { createUsageDashboardAccumulator } from './usage.js';
 import {
     dailyUsageDateLabelIndices,
     dailyUsageIndexAtX,
@@ -19,7 +19,6 @@ import {
     formatStatisticCount,
     formatStatisticNoun,
     formatUsageDate,
-    formatUsageNumberMarkup,
     setUsageNumberLabel,
 } from './usagePagePresentation.js';
 
@@ -504,6 +503,7 @@ export class UsagePage {
             return;
         this.cancelRefresh();
         const now = new Date();
+        const dashboard = createUsageDashboardAccumulator({ days: this._periodDays, now });
         const startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         startDate.setDate(startDate.getDate() - (this._periodDays - 1));
         const cutoff = startDate.getTime();
@@ -527,10 +527,7 @@ export class UsagePage {
         this._totalStatusLabel.set_visible(true);
         const finish = () => {
             this._refreshSourceId = 0;
-            this.applyUsage(summarizeUsageDashboard(conversations, {
-                days: this._periodDays,
-                now,
-            }), { incompleteConversationCount });
+            this.applyUsage(dashboard.finish(), { incompleteConversationCount });
         };
         if (conversations.length === 0) {
             finish();
@@ -540,11 +537,11 @@ export class UsagePage {
             const deadline = GLib.get_monotonic_time() + 4000;
             do {
                 const conversation = conversations[conversationIndex];
-                if (this._conversations.conversationLoadError(conversation.id))
-                    this._conversations.retryConversationLoad(conversation.id);
-                void conversation.messages;
-                if (this._conversations.conversationLoadError(conversation.id))
+                const messages = this._conversations.readMessagesForSummary(conversation);
+                if (messages === null)
                     incompleteConversationCount += 1;
+                else
+                    dashboard.add(conversation, messages);
                 conversationIndex += 1;
             } while (conversationIndex < conversations.length
                 && GLib.get_monotonic_time() < deadline);

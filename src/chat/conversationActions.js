@@ -10,55 +10,41 @@ function isCancellableCancelled(cancellable) {
 }
 
 function hasVisibleChat(conversations) {
-    if (typeof conversations?.searchConversations === 'function') {
-        return conversations.searchConversations('', {
-            conversationType: 'chat',
-            limit: 1,
-        }).length > 0;
-    }
+    if (typeof conversations.searchConversations === 'function')
+        return conversations.searchConversations('', { limit: 1 }).length > 0;
 
-    return (conversations?.conversations ?? []).some((conversation) => (
-        conversation?.conversationType !== 'cron'
-    ));
+    return conversations.conversations.length > 0;
 }
 
 export class ConversationActions {
     constructor({
         conversations,
-        cron,
         conversationsPendingDeletion,
         pendingUserMessagesByConversation,
         composerDraftsByConversation,
         pendingArtifactPresentationsByConversation,
         turns,
         getParentWindow,
-        appendSystemError,
         applyComposerDraft,
         createConversationWithDefaults,
-        deleteCronConversation,
         finishAgentQuestions,
         isActiveConversationId,
-        isCronConversation,
         refreshConversationList,
         renderActiveConversation,
         setFollowLatestMessage,
         showToast,
     }) {
         this._conversations = conversations;
-        this._cron = cron;
         this._conversationsPendingDeletion = conversationsPendingDeletion;
         this._pendingUserMessagesByConversation = pendingUserMessagesByConversation;
         this._composerDraftsByConversation = composerDraftsByConversation;
         this._pendingArtifactPresentationsByConversation = pendingArtifactPresentationsByConversation;
         this._activeTurnsByConversation = turns;
         this._getParentWindow = getParentWindow;
-        this._appendSystemError = appendSystemError;
         this._applyComposerDraft = applyComposerDraft;
         this._createConversationWithDefaults = createConversationWithDefaults;
-        this._deleteCronConversation = deleteCronConversation;
         this._finishAgentQuestions = finishAgentQuestions;
         this._isActiveConversationId = isActiveConversationId;
-        this._isCronConversation = isCronConversation;
         this._refreshConversationList = refreshConversationList;
         this._renderActiveConversation = renderActiveConversation;
         this._setFollowLatestMessage = setFollowLatestMessage;
@@ -234,33 +220,4 @@ export class ConversationActions {
             this._conversationsPendingDeletion.delete(conversationId);
         }
     }
-
-    _confirmDeleteCronJobConversation(conversationId) {
-        const conversation = this._conversations.getConversation(conversationId);
-
-        if (!conversation || !this._isCronConversation(conversation))
-            return;
-
-        const dialog = new Adw.AlertDialog({
-            heading: 'Delete Automation?',
-            body: conversation.title,
-        });
-        dialog.add_response('cancel', 'Cancel');
-        dialog.add_response('delete', 'Delete');
-        dialog.set_default_response('cancel');
-        dialog.set_close_response('cancel');
-        dialog.set_response_appearance('delete', Adw.ResponseAppearance.DESTRUCTIVE);
-        dialog.choose(this._getParentWindow(), null, (_dialog, result) => {
-            if (dialog.choose_finish(result) !== 'delete')
-                return;
-
-            this._cron.deleteJob(conversation.cronJobId).then(() => {
-                this._deleteCronConversation(conversation.cronJobId);
-            }).catch((error) => {
-                logError(error, 'Failed to delete automation');
-                this._appendSystemError(error.userMessage ?? error.message);
-            });
-        });
-    }
-
 }

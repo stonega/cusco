@@ -6,6 +6,7 @@ import { normalizeTokenUsage } from '../providers/usage.js';
 
 const NEW_CHAT_TITLE = 'New chat';
 const TITLE_MAX_LENGTH = 42;
+const MAX_CACHED_TRANSCRIPTS = 4;
 
 function now() {
     return new Date().toISOString();
@@ -20,7 +21,7 @@ function waitForPersistenceTurn() {
     });
 }
 
-function createTitleFromMessage(content) {
+export function createTitleFromMessage(content) {
     const normalized = content.replace(/\s+/g, ' ').trim();
 
     if (!normalized)
@@ -59,7 +60,6 @@ function normalizeMessage(message) {
         reasoning: normalizeReasoning(message.reasoning),
         usage: normalizeUsage(message.usage),
         toolCall,
-        cronRun: message.cronRun ? { ...message.cronRun } : null,
         metadata: normalizeMetadata(message.metadata),
         createdAt: message.createdAt ?? now(),
     };
@@ -95,17 +95,6 @@ function normalizeUsage(usage) {
     return normalizeTokenUsage(usage);
 }
 
-function normalizeConversationType(value) {
-    return value === 'cron' ? 'cron' : 'chat';
-}
-
-function conversationMatchesType(conversation, conversationType) {
-    if (conversationType !== 'chat' && conversationType !== 'cron')
-        return true;
-
-    return normalizeConversationType(conversation?.conversationType) === conversationType;
-}
-
 function hasUserInput(conversation) {
     return conversation.messages.some((message) => (
         message.role === 'user'
@@ -114,22 +103,25 @@ function hasUserInput(conversation) {
 }
 
 export class ConversationManager {
-    constructor({ providerId, modelId, thinkingLevel = DEFAULT_THINKING_LEVEL, store = null }) {
+    constructor({
+        providerId, modelId, thinkingLevel = DEFAULT_THINKING_LEVEL, store = null,
+        isConversationBusy = () => false,
+    }) {
         this._store = store;
+        this._isConversationBusy = isConversationBusy;
         this._usesLazyStore = Boolean(
             store?.supportsLazyLoading
             && typeof store.loadConversation === 'function'
             && typeof store.saveConversation === 'function'
             && typeof store.saveIndex === 'function',
         );
-        this._hydratedConversationIds = new Set();
+        this._hydratedConversations = new Map();
         this._conversationLoadErrors = new Map();
         this._dirtyConversationIds = new Set();
         this._conversationPersistenceVersions = new Map();
         this._transientConversationIds = new Set();
         this._pendingDeletedConversationIds = new Set();
         this._asyncPersistencePending = false;
-        this._asyncPersistenceAllHydrated = false;
         this._asyncPersistenceWaiters = [];
         this._asyncPersistencePump = null;
         this._supportsAsyncPersistence = Boolean(
@@ -184,7 +176,7 @@ export class ConversationManager {
             providerId: options.providerId ?? this._defaultProviderId,
             modelId: options.modelId ?? this._defaultModelId,
             thinkingLevel: normalizeThinkingLevel(options.thinkingLevel ?? this._defaultThinkingLevel),
-            messages: options.messages ? options.messages.map(normalizeMessage) : [],
+            messages: Array.isArray(options.messages) ? options.messages : [],
             archived: false,
             memoryEnabled: options.memoryEnabled !== false,
             agentModeEnabled: Boolean(options.agentModeEnabled),
@@ -193,8 +185,6 @@ export class ConversationManager {
             tags: normalizeList(options.tags),
             profileId: options.profileId ?? '',
             skillIds: normalizeList(options.skillIds),
-            conversationType: normalizeConversationType(options.conversationType),
-            cronJobId: String(options.cronJobId ?? ''),
             createdAt: timestamp,
             updatedAt: timestamp,
         });
@@ -203,7 +193,6 @@ export class ConversationManager {
         this._activeConversationId = conversation.id;
 
         const shouldPersistImmediately = options.persistImmediately === true
-            || conversation.conversationType !== 'chat'
             || hasUserInput(conversation);
 
         if (shouldPersistImmediately) {
@@ -215,6 +204,7 @@ export class ConversationManager {
         if (shouldPersistImmediately && this._usesLazyStore)
             this._persistActiveConversationId();
 
+        this._trimTranscripts();
         return conversation;
     }
 
@@ -232,6 +222,12 @@ export class ConversationManager {
             return conversation;
 
         this._activeConversationId = conversationId;
+        const cached = this._hydratedConversations.get(conversationId);
+        if (cached) {
+            this._hydratedConversations.delete(conversationId);
+            this._hydratedConversations.set(conversationId, cached);
+        }
+        this._trimTranscripts();
         this._persistActiveConversationId();
         return conversation;
     }
@@ -357,6 +353,10 @@ export class ConversationManager {
 
         const [conversation] = this._conversations.splice(index, 1);
         const wasTransient = this._transientConversationIds.delete(conversationId);
+        this._conversationPersistenceVersions.delete(conversationId);
+        this._hydratedConversations.delete(conversationId);
+        this._conversationLoadErrors.delete(conversationId);
+        this._dirtyConversationIds.delete(conversationId);
 
         const activeConversationChanged = this._activeConversationId === conversationId;
 
@@ -364,13 +364,8 @@ export class ConversationManager {
             this._activeConversationId = this._conversations.find((item) => !item.archived)?.id
                 ?? null;
 
-        if (wasTransient) {
-            this._dirtyConversationIds.delete(conversationId);
-            this._hydratedConversationIds.delete(conversationId);
-            this._conversationLoadErrors.delete(conversationId);
-        } else {
+        if (!wasTransient)
             this._persistDeletion(conversationId);
-        }
 
         if (activeConversationChanged && this._usesLazyStore)
             this._persistActiveConversationId();
@@ -378,7 +373,6 @@ export class ConversationManager {
     }
 
     searchConversations(query, {
-        conversationType = null,
         includeArchived = false,
         limit = Number.MAX_SAFE_INTEGER,
     } = {}) {
@@ -394,8 +388,6 @@ export class ConversationManager {
             for (const conversation of this._conversations) {
                 if (!includeArchived && conversation.archived)
                     continue;
-                if (!conversationMatchesType(conversation, conversationType))
-                    continue;
 
                 results.push(conversation);
 
@@ -406,8 +398,7 @@ export class ConversationManager {
             return results;
         }
 
-        const conversations = (includeArchived ? this._conversations : this.conversations)
-            .filter((conversation) => conversationMatchesType(conversation, conversationType));
+        const conversations = includeArchived ? this._conversations : this.conversations;
 
         if (this._usesLazyStore
             && !this._storeLoadError
@@ -416,7 +407,7 @@ export class ConversationManager {
             const persistedConversations = [];
 
             for (const conversation of conversations) {
-                if (!this._hydratedConversationIds.has(conversation.id)) {
+                if (!this.isConversationHydrated(conversation.id)) {
                     persistedConversations.push(conversation);
                     continue;
                 }
@@ -458,7 +449,6 @@ export class ConversationManager {
         const offset = Math.max(0, Number(options.offset) || 0);
         const limit = Math.max(1, Number(options.limit) || 50);
         const candidates = this.searchConversations(query, {
-            conversationType: options.conversationType,
             includeArchived: Boolean(options.includeArchived),
             limit: offset + limit + 1,
         });
@@ -469,13 +459,11 @@ export class ConversationManager {
         };
     }
 
-    conversationPosition(conversationId, { conversationType = null, includeArchived = false } = {}) {
+    conversationPosition(conversationId, { includeArchived = false } = {}) {
         let position = 0;
 
         for (const conversation of this._conversations) {
             if (!includeArchived && conversation.archived)
-                continue;
-            if (!conversationMatchesType(conversation, conversationType))
                 continue;
 
             if (conversation.id === conversationId)
@@ -560,23 +548,6 @@ export class ConversationManager {
         return conversation;
     }
 
-    setCronMetadata(conversationId, { cronJobId = null, conversationType = null } = {}) {
-        const conversation = this.getConversation(conversationId);
-
-        if (!conversation)
-            throw new Error(`Conversation does not exist: ${conversationId}`);
-
-        if (conversationType !== null)
-            conversation.conversationType = normalizeConversationType(conversationType);
-
-        if (cronJobId !== null)
-            conversation.cronJobId = String(cronJobId ?? '');
-
-        conversation.updatedAt = now();
-        this._persist(conversation);
-        return conversation;
-    }
-
     updateWorkspaceMetadata(conversationId, { folderId = null, tags = null, profileId = null }) {
         const conversation = this.getConversation(conversationId);
 
@@ -652,9 +623,7 @@ export class ConversationManager {
         if (!conversation)
             throw new Error(`Conversation does not exist: ${conversationId}`);
 
-        conversation.messages = Array.isArray(messages)
-            ? messages.map(normalizeMessage)
-            : [];
+        conversation.messages = messages;
         conversation.messageCount = conversation.messages.length;
         conversation.updatedAt = now();
         this._moveToTop(conversationId);
@@ -680,11 +649,36 @@ export class ConversationManager {
     }
 
     isConversationHydrated(conversationId) {
-        return this._hydratedConversationIds.has(conversationId);
+        return this._hydratedConversations.has(conversationId);
+    }
+
+    // A one-pass reader (e.g. Usage) should neither fill nor evict the chat cache.
+    readMessagesForSummary(conversation) {
+        if (!this._usesLazyStore || this.isConversationHydrated(conversation.id))
+            return conversation.messages;
+
+        return this._loadConversationMessages(conversation.id);
+    }
+
+    _trimTranscripts(loadingId = null) {
+        if (!this._usesLazyStore || this._storeLoadError
+            || this._hydratedConversations.size <= MAX_CACHED_TRANSCRIPTS)
+            return;
+
+        for (const [id, release] of this._hydratedConversations) {
+            if (id === loadingId || id === this._activeConversationId || this.isConversationTransient(id)
+                || this._dirtyConversationIds.has(id) || this._isConversationBusy(id))
+                continue;
+
+            release();
+            this._hydratedConversations.delete(id);
+            if (this._hydratedConversations.size <= MAX_CACHED_TRANSCRIPTS)
+                break;
+        }
     }
 
     conversationLoadError(conversationId) {
-        return this._conversationLoadErrors.get(conversationId) ?? null;
+        return this._conversationLoadErrors.get(conversationId)?.error ?? null;
     }
 
     retryConversationLoad(conversationId) {
@@ -750,6 +744,12 @@ export class ConversationManager {
             : null;
         const conversation = { ...source };
         delete conversation.messages;
+        const cacheMessages = () => {
+            this._hydratedConversations.set(conversation.id, () => {
+                messages = null;
+            });
+            this._trimTranscripts(conversation.id);
+        };
 
         // Preserve the public object shape while deferring the record read until
         // a transcript consumer actually touches messages.
@@ -757,18 +757,18 @@ export class ConversationManager {
             enumerable: true,
             configurable: false,
             get: () => {
-                if (messages === null) {
+                if (messages === null && !this.conversationLoadError(conversation.id)) {
                     const loadedMessages = this._loadConversationMessages(conversation.id);
-                    messages = loadedMessages ?? [];
-                    conversation.messageCount = messages.length;
-
                     if (loadedMessages !== null) {
-                        this._conversationLoadErrors.delete(conversation.id);
-                        this._hydratedConversationIds.add(conversation.id);
+                        messages = loadedMessages;
+                        conversation.messageCount = messages.length;
+                        cacheMessages();
                     }
                 }
 
-                return messages;
+                // Keep a stable temporary array on read failure, without
+                // treating it as a transcript that can overwrite the record.
+                return messages ?? this._conversationLoadErrors.get(conversation.id).messages;
             },
             set: (value) => {
                 messages = Array.isArray(value)
@@ -776,13 +776,13 @@ export class ConversationManager {
                     : [];
                 conversation.messageCount = messages.length;
                 this._conversationLoadErrors.delete(conversation.id);
-                this._hydratedConversationIds.add(conversation.id);
+                cacheMessages();
             },
         });
 
         if (hasMessages) {
             conversation.messageCount = messages.length;
-            this._hydratedConversationIds.add(conversation.id);
+            cacheMessages();
         } else {
             conversation.messageCount = Math.max(0, Number(conversation.messageCount) || 0);
         }
@@ -795,10 +795,13 @@ export class ConversationManager {
             return [];
 
         try {
-            return this._store.loadConversation(conversationId).messages.map(normalizeMessage);
+            const messages = this._store.loadConversation(conversationId).messages.map(normalizeMessage);
+            this._conversationLoadErrors.delete(conversationId);
+            return messages;
         } catch (error) {
             logError(error, `Failed to load conversation transcript ${conversationId}`);
-            this._conversationLoadErrors.set(conversationId, error);
+            const messages = this._conversationLoadErrors.get(conversationId)?.messages ?? [];
+            this._conversationLoadErrors.set(conversationId, { error, messages });
             return null;
         }
     }
@@ -828,7 +831,7 @@ export class ConversationManager {
                 const conversationIds = new Set(this._dirtyConversationIds);
 
                 if (allHydrated) {
-                    for (const conversationId of this._hydratedConversationIds) {
+                    for (const conversationId of this._hydratedConversations.keys()) {
                         if (!this.isConversationTransient(conversationId))
                             conversationIds.add(conversationId);
                     }
@@ -846,7 +849,7 @@ export class ConversationManager {
                         continue;
 
                     const summary = this._store.saveConversation(storedConversation, {
-                        messagesLoaded: this._hydratedConversationIds.has(conversationId),
+                        messagesLoaded: this.isConversationHydrated(conversationId),
                     });
                     this._applyPersistedSummary(storedConversation, summary);
                 }
@@ -859,6 +862,7 @@ export class ConversationManager {
                 for (const conversationId of conversationIds)
                     this._dirtyConversationIds.delete(conversationId);
 
+                this._trimTranscripts();
                 if (materializedConversationIds.has(this._activeConversationId))
                     this._store.saveActiveConversationId?.(this._activeConversationId);
             } else {
@@ -914,7 +918,15 @@ export class ConversationManager {
         if (conversation)
             this._markConversationDirty(conversation.id);
 
-        this._asyncPersistenceAllHydrated ||= allHydrated;
+        // Keep the requested snapshot resident across the idle turn and any
+        // earlier write still in flight, even when selection changes.
+        if (allHydrated) {
+            for (const id of this._hydratedConversations.keys()) {
+                if (!this.isConversationTransient(id))
+                    this._markConversationDirty(id);
+            }
+        }
+
         this._asyncPersistencePending = true;
         const completion = new Promise((resolve) => {
             this._asyncPersistenceWaiters.push(resolve);
@@ -959,19 +971,10 @@ export class ConversationManager {
     }
 
     async _persistAsyncBatch() {
-        const allHydrated = this._asyncPersistenceAllHydrated;
         const deletedConversationIds = new Set(this._pendingDeletedConversationIds);
         const conversationIds = new Set(this._dirtyConversationIds);
 
-        this._asyncPersistenceAllHydrated = false;
         this._pendingDeletedConversationIds.clear();
-
-        if (allHydrated) {
-            for (const conversationId of this._hydratedConversationIds) {
-                if (!this.isConversationTransient(conversationId))
-                    conversationIds.add(conversationId);
-            }
-        }
 
         const persistedVersions = new Map();
 
@@ -991,7 +994,7 @@ export class ConversationManager {
 
                 const version = this._conversationPersistenceVersions.get(conversationId) ?? 0;
                 const summary = await this._store.saveConversationAsync(storedConversation, {
-                    messagesLoaded: this._hydratedConversationIds.has(conversationId),
+                    messagesLoaded: this.isConversationHydrated(conversationId),
                 });
 
                 persistedVersions.set(conversationId, version);
@@ -1016,6 +1019,7 @@ export class ConversationManager {
                 if ((this._conversationPersistenceVersions.get(conversationId) ?? 0) === version)
                     this._dirtyConversationIds.delete(conversationId);
             }
+            this._trimTranscripts();
         } catch (error) {
             for (const conversationId of deletedConversationIds)
                 this._pendingDeletedConversationIds.add(conversationId);
@@ -1028,9 +1032,6 @@ export class ConversationManager {
             return;
 
         if (this._asyncPersistencePump && this._supportsAsyncPersistence) {
-            this._dirtyConversationIds.delete(conversationId);
-            this._hydratedConversationIds.delete(conversationId);
-            this._conversationLoadErrors.delete(conversationId);
             this._pendingDeletedConversationIds.add(conversationId);
             this._queueAsyncPersistence();
             return;
@@ -1040,10 +1041,6 @@ export class ConversationManager {
             this._persist();
             return;
         }
-
-        this._dirtyConversationIds.delete(conversationId);
-        this._hydratedConversationIds.delete(conversationId);
-        this._conversationLoadErrors.delete(conversationId);
 
         try {
             this._store.discardPendingConversation?.(conversationId);

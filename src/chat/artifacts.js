@@ -66,7 +66,7 @@ function extensionForArtifact(artifact) {
     return ARTIFACT_EXTENSIONS[artifact.kind] ?? 'txt';
 }
 
-function artifactFilename(kind, extension) {
+function artifactFilename(extension) {
     const timestamp = now().replace(/[:.]/g, '-');
     return `${timestamp}-${GLib.uuid_string_random()}.${extension}`;
 }
@@ -179,7 +179,7 @@ export function saveTextArtifact(kind, source, options = {}) {
     const extension = extensionForArtifact(artifact);
     const path = GLib.build_filenamev([
         directory,
-        artifactFilename(artifactKind, extension),
+        artifactFilename(extension),
     ]);
 
     GLib.mkdir_with_parents(directory, 0o700);

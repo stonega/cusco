@@ -8,7 +8,7 @@
 
 The main application window has been changed from a single 11,257-line implementation into a 3,398-line composition root backed by 34 focused modules. This removed 7,859 lines from `src/window.js`, a reduction of approximately 70%.
 
-The window remains responsible for constructing the top-level `Adw.ApplicationWindow`, owning shared window state, connecting feature collaborators, and retaining the compatibility entry points used by the existing smoke harness. Feature logic now lives next to the chat, composer, provider, hook, cron, and tool subsystems that own it.
+The window remains responsible for constructing the top-level `Adw.ApplicationWindow`, owning shared window state, connecting feature collaborators, and retaining the compatibility entry points used by the existing smoke harness. Feature logic now lives next to the chat, composer, provider, hook, and tool subsystems that own it.
 
 No user-visible behavior was intentionally changed by this refactor.
 
@@ -18,7 +18,7 @@ No user-visible behavior was intentionally changed by this refactor.
 |---|---|
 | Make `src/window.js` easier to navigate | Reduced it from 11,257 to 3,398 lines. |
 | Separate presentation from orchestration | Moved widget presentation, turn coordination, provider streaming, and background integration into distinct modules. |
-| Keep ownership close to each feature | Added modules beneath `src/chat/`, `src/composer/`, `src/providers/`, `src/hooks/`, `src/cron/`, and `src/tools/`. |
+| Keep ownership close to each feature | Added modules beneath `src/chat/`, `src/composer/`, `src/providers/`, `src/hooks/`, and `src/tools/`. |
 | Preserve behavior during extraction | Kept thin window delegates where tests or existing call sites depend on the original method boundary. |
 | Keep the source build complete | Registered every extracted module in `src/meson.build` and extended the import smoke coverage. |
 
@@ -34,7 +34,7 @@ No user-visible behavior was intentionally changed by this refactor.
 | Agent and message behavior | `agentRuntime.js`, `agentActivity.js`, `messageActions.js`, `pendingMessages.js`, `streamingAssistantView.js` | Agent execution state, activity updates, message actions, pending messages, and the active assistant response surface. |
 | Composer | `chatSurface.js`, `inputController.js`, `attachmentsController.js`, `attachmentPresentation.js`, `suggestions.js`, `agentQuestions.js`, `menus.js`, `presentation.js` | Composer construction, input, attachments, suggestions, questions, menus, and display helpers. |
 | Provider selection | `providers/chatSelection.js`, `providers/modelPicker.js` | Provider/model choice and the model picker UI. |
-| Integrations | `hooks/coordinator.js`, `cron/conversationSync.js`, `tools/requestedToolRunner.js`, `chat/conversationActions.js` | Hook execution, scheduled conversation synchronization, requested tool execution, and conversation-level actions. |
+| Integrations | `hooks/coordinator.js`, `tools/requestedToolRunner.js`, `chat/conversationActions.js` | Hook execution, requested tool execution, and conversation-level actions. |
 
 The dependency direction is intentionally toward the extracted modules:
 

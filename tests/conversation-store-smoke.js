@@ -3,6 +3,7 @@ import GLib from 'gi://GLib?version=2.0';
 
 import { CONTEXT_COMPACTION_SUMMARY_KIND } from '../src/chat/compaction.js';
 import { ConversationManager } from '../src/chat/conversation.js';
+import { createUsageDashboardAccumulator } from '../src/chat/usage.js';
 import { createMessage } from '../src/providers/provider.js';
 import { ConversationFileStore } from '../src/storage/conversationStore.js';
 
@@ -250,49 +251,6 @@ if (reloadedCompacted.messages[0].metadata?.kind !== CONTEXT_COMPACTION_SUMMARY_
     throw new Error('Compaction summary metadata was not persisted');
 }
 
-const cronChat = reloaded.createConversation({
-    title: 'Daily sync',
-    conversationType: 'cron',
-    cronJobId: 'job-123',
-    messages: [
-        createMessage('system', 'Cron run complete', {
-            cronRun: {
-                jobId: 'job-123',
-                runId: 'run-1',
-                exitStatus: 0,
-            },
-        }),
-    ],
-});
-
-reloaded.setCronMetadata(cronChat.id, {
-    conversationType: 'cron',
-    cronJobId: 'job-456',
-});
-
-const reloadedCron = new ConversationManager({
-    providerId: 'openai',
-    modelId: 'gpt-5.5',
-    store,
-}).getConversation(cronChat.id);
-
-if (reloadedCron.conversationType !== 'cron'
-    || reloadedCron.cronJobId !== 'job-456'
-    || reloadedCron.messages[0].cronRun?.runId !== 'run-1') {
-    throw new Error('Cron conversation metadata was not persisted');
-}
-
-const chatOnlyPage = reloaded.conversationPage('', { conversationType: 'chat', limit: 50 });
-const automationOnlyPage = reloaded.conversationPage('', { conversationType: 'cron', limit: 50 });
-
-if (chatOnlyPage.conversations.some((conversation) => conversation.conversationType === 'cron')
-    || automationOnlyPage.conversations.length !== 1
-    || automationOnlyPage.conversations[0].id !== cronChat.id
-    || reloaded.conversationPosition(cronChat.id, { conversationType: 'cron' }) !== 0) {
-    throw new Error('Conversation paging did not separate chats from automations');
-}
-
-reloaded.deleteConversation(cronChat.id);
 reloaded.deleteConversation(reloadedChat.id);
 
 if (reloaded.allConversations.length !== 0)
@@ -449,7 +407,10 @@ const retryManager = new ConversationManager({
     },
 });
 
-if (retryManager.activeConversation.messages.length !== 0
+const unavailableMessages = retryManager.activeConversation.messages;
+if (unavailableMessages.length !== 0
+    || retryManager.activeConversation.messages !== unavailableMessages
+    || retryManager.isConversationHydrated('retry-chat')
     || !retryManager.conversationLoadError('retry-chat')) {
     throw new Error('Lazy transcript failure was not exposed for retry');
 }
@@ -748,6 +709,57 @@ if (new ConversationManager({
     store: asyncStore,
 }).allConversations.length !== 0) {
     throw new Error('An ordered asynchronous write resurrected a deleted conversation');
+}
+
+const historyStore = new ConversationFileStore({ path: `${asyncDatabasePath}.history` });
+const marker = 'A\u{1f30e}\u5c71Z';
+const history = Array.from({ length: 48 }, (_, index) => ({
+    id: `history-${index}`,
+    title: `Chat ${index}`,
+    messages: [createMessage('assistant', index === 0 ? marker : 'Sample', {
+        usage: { inputTokens: 10, outputTokens: 2 },
+    })],
+}));
+historyStore.save({ conversations: history, activeConversationId: history[0].id });
+for (const query of ['\u{1f30e}', '\u{1f30e}\u5c71', marker.slice(1), marker.toLowerCase()]) {
+    if (historyStore.search(query)[0]?.id !== history[0].id)
+        throw new Error(`Unicode search missed a code point boundary in ${query}`);
+}
+
+const browsing = new ConversationManager({
+    store: historyStore,
+    isConversationBusy: id => id === history[1].id,
+});
+const hydrated = () => browsing.allConversations.filter(chat => browsing.isConversationHydrated(chat.id));
+const dashboard = createUsageDashboardAccumulator();
+for (const chat of browsing.allConversations)
+    dashboard.add(chat, browsing.readMessagesForSummary(chat));
+const totals = dashboard.finish();
+if (totals.totalTokens !== 48 * 12 || totals.conversationCount !== 48 || hydrated().length)
+    throw new Error('Reading Usage retained transcripts or lost token counts');
+
+const draft = browsing.createConversation({ messages: [createMessage('system', 'Unsaved')] });
+const first = browsing.selectConversation(history[0].id);
+const reply = createMessage('assistant', 'Pending answer');
+browsing.appendMessage(first.id, reply, { persist: false });
+const pendingSave = browsing.persistConversationAsync(first.id);
+for (const { id } of history.slice(1)) {
+    if (browsing.selectConversation(id).messages.length !== 1)
+        throw new Error('Cache pressure dropped the selected transcript');
+}
+if (hydrated().length !== 4 || !browsing.isConversationHydrated(first.id)
+    || !browsing.isConversationHydrated(history[1].id) || draft.messages[0].content !== 'Unsaved'
+    || browsing.readMessagesForSummary(first).at(-1).id !== reply.id) {
+    throw new Error('Chat navigation evicted pending, busy or transient state');
+}
+if (!await pendingSave)
+    throw new Error('Failed to persist a response during navigation');
+for (const { id } of history.slice(2))
+    void browsing.selectConversation(id).messages;
+if (hydrated().length > 4 || browsing.isConversationHydrated(first.id)
+    || first.messageCount !== 2 || browsing.searchConversations(marker)[0]?.id !== first.id
+    || browsing.selectConversation(first.id).messages.at(-1).content !== reply.content) {
+    throw new Error('A saved transcript could not be evicted, searched and reopened');
 }
 
 print('Cusco conversation store smoke passed');

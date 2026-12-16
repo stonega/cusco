@@ -433,7 +433,6 @@ export class TranscriptRenderer {
         this._onStateChanged({
             isBatchRendering: this.isBatchRendering,
             renderedConversationId: this.renderedConversationId,
-            renderSourceId: this._renderSourceId,
         });
     }
 }

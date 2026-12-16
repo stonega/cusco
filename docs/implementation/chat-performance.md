@@ -6,6 +6,8 @@ Chat navigation is designed to keep GTK's main loop responsive even when the loc
 
 - Selecting a conversation changes the active chat immediately and lets GTK paint before an uncached transcript is built.
 - The four most recently used conversation views keep their GTK widget trees, so switching back to a recent chat normally reuses the existing view.
+- The chat manager keeps up to four loaded transcripts during ordinary browsing. It protects the selected chat, running responses, transient chats and pending changes, even if this puts the cache over its limit. Reopening an evicted chat reads its record from disk.
+- Usage calculates totals one chat at a time. It uses in-memory messages for open chats and reads other records without adding them to the cache.
 - A long conversation initially shows its latest 32 messages. Use **Show earlier messages** above the transcript to load the preceding page. This only windows the presentation; no history is deleted.
 - When a page boundary falls inside an Agent Mode reasoning or tool sequence, Cusco includes up to six earlier context messages so the sequence is not shown without its lead-in.
 - The chat sidebar initially exposes 50 summary IDs and appends another page near the scroll boundary. `Gtk.ListView` recycles the visible row widgets instead of retaining one widget tree per chat.
@@ -23,7 +25,6 @@ Chat navigation is designed to keep GTK's main loop responsive even when the loc
 | An uncached transcript monopolized the GTK main loop while its widgets were created. | Its first render is deferred until GTK gets an idle turn, then widget creation is split into batches with an 8 ms time budget. A stale batch is cancelled when the user selects another chat. |
 | Collapsed reasoning/tool bodies, code highlighting, and image previews still performed expensive work during selection. | Collapsed content is lazy, syntax work is queued at low priority, and bounded image previews are decoded asynchronously before texture creation. |
 | Streaming text repeatedly rebuilt the full response and every message widget for small deltas. | Provider fragments are joined into visible snapshots at most once per 33 ms presentation window. The renderer preserves completed block widgets and updates only the mutable Markdown or code tail, while progressively slowing very long output. Streaming deltas remain in memory until a terminal persistence point. |
-| An asynchronous cron refresh could restore a selection made before the refresh started. | A monotonically increasing selection serial prevents stale background work from overriding a newer user selection. |
 
 ## Persistence boundaries
 
@@ -41,8 +42,9 @@ Keep these boundaries intentional. A new navigation-only property belongs in the
 
 ## Rendering constraints
 
-The relevant limits are deliberately small and centralized near the top of `src/window.js` and `src/chat/messageView.js`:
+The transcript and view limits live in `src/chat/conversation.js` and `src/chat/transcriptRenderer.js`.
 
+- `MAX_CACHED_TRANSCRIPTS = 4`
 - `MAX_CACHED_CONVERSATION_VIEWS = 4`
 - `CONVERSATION_MESSAGE_PAGE_SIZE = 32`
 - `CONVERSATION_PAGE_CONTEXT_LIMIT = 6`
@@ -58,6 +60,10 @@ Treat these as responsiveness and memory tradeoffs, not arbitrary presentation d
 Streaming completion intentionally performs one canonical full render. This replaces any temporary stabilization used for incomplete Markdown, applies the selectable-text state, and catches provider final-event replacements without paying for a full widget-tree rebuild on every preceding token.
 
 ## Verification
+
+Measure the idle window separately from history processing. In a temporary GNOME desktop, deferring WebKit until the first HTML preview reduced fresh-window resident memory from 274 to 246 MiB. In a separate GJS process, saving a 2.25 million character ASCII message peaked at 59 MiB, down from 210 MiB. These measurements depend on the runtime and graphics driver.
+
+For a repeatable cache check, use the conversation-store smoke test. It reads 48 chats for Usage, then switches between them with a pending write, a busy response and an unsaved draft. The test checks cache occupancy, token counts, search and recovery of evicted messages.
 
 Run the normal source checks after changing navigation, persistence, or message rendering:
 

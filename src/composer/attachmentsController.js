@@ -1,4 +1,3 @@
-import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio?version=2.0';
 import GLib from 'gi://GLib?version=2.0';
 import Gtk from 'gi://Gtk?version=4.0';
@@ -376,84 +375,10 @@ export class ComposerAttachments {
     }
 
     createPreviewCard(attachment, options = {}) {
-        const card = new Gtk.Box({
-            orientation: Gtk.Orientation.HORIZONTAL,
-            spacing: 8,
-            valign: Gtk.Align.CENTER,
+        return createAttachmentPreviewCard(attachment, {
+            ...options,
+            onOpen: image => this.openImageViewer(image),
         });
-        card.add_css_class('cusco-composer-attachment-preview');
-        const canLoadImage = isImageAttachment(attachment) && attachmentPathExists(attachment);
-        if (canLoadImage) {
-            const picture = new Gtk.Picture({ can_shrink: true, keep_aspect_ratio: true });
-            picture.set_content_fit(Gtk.ContentFit.COVER);
-            picture.set_size_request(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
-            picture.add_css_class('cusco-composer-attachment-thumbnail');
-            const imageButton = new Gtk.Button({
-                child: picture,
-                tooltip_text: `Open ${attachment.name}`,
-                valign: Gtk.Align.CENTER,
-            });
-            imageButton.add_css_class('flat');
-            imageButton.add_css_class('cusco-attachment-image-button');
-            imageButton.connect('clicked', () => this.openImageViewer({
-                path: attachment.path,
-                title: attachment.name,
-                mimeType: attachment.contentType ?? '',
-                sourceKind: options.onRemove ? 'composer-attachment' : 'message-attachment',
-                attachmentToReplace: options.attachmentToReplace ?? null,
-            }));
-            card.append(imageButton);
-            loadScaledImagePaintableAsync(
-                attachment.path,
-                THUMBNAIL_WIDTH,
-                THUMBNAIL_HEIGHT,
-                (paintable) => setLoadedPicturePaintable(picture, paintable),
-            );
-        } else {
-            const icon = new Gtk.Image({
-                icon_name: isImageAttachment(attachment)
-                    ? 'image-missing-symbolic'
-                    : 'text-x-generic-symbolic',
-                pixel_size: 22,
-                valign: Gtk.Align.CENTER,
-            });
-            icon.add_css_class('cusco-composer-attachment-icon');
-            card.append(icon);
-        }
-        const textBox = new Gtk.Box({
-            orientation: Gtk.Orientation.VERTICAL,
-            spacing: 1,
-            valign: Gtk.Align.CENTER,
-        });
-        const nameLabel = new Gtk.Label({
-            label: attachment.name,
-            xalign: 0,
-            ellipsize: Pango.EllipsizeMode.END,
-            max_width_chars: 24,
-        });
-        const kindLabel = new Gtk.Label({
-            label: isImageAttachment(attachment) ? 'Image' : 'File',
-            xalign: 0,
-            ellipsize: Pango.EllipsizeMode.END,
-            max_width_chars: 24,
-        });
-        kindLabel.add_css_class('caption');
-        kindLabel.add_css_class('dim-label');
-        textBox.append(nameLabel);
-        textBox.append(kindLabel);
-        card.append(textBox);
-        if (options.onRemove) {
-            const removeButton = new Gtk.Button({
-                icon_name: 'window-close-symbolic',
-                tooltip_text: options.removeTooltip ?? `Remove ${attachment.name}`,
-                valign: Gtk.Align.CENTER,
-            });
-            removeButton.add_css_class('flat');
-            removeButton.add_css_class('circular');
-            removeButton.connect('clicked', options.onRemove);
-            card.append(removeButton);
-        }
-        return card;
     }
 
     formatUserMessageContent(text, attachments) {
@@ -466,4 +391,90 @@ export class ComposerAttachments {
         )).join('\n\n');
         return [text, attachmentText].filter(Boolean).join('\n\n');
     }
+}
+
+export function createAttachmentPreviewCard(attachment, options = {}) {
+    const card = new Gtk.Box({
+        orientation: Gtk.Orientation.HORIZONTAL,
+        spacing: 8,
+        valign: Gtk.Align.CENTER,
+    });
+    card.add_css_class('cusco-composer-attachment-preview');
+    const image = !attachment.directory && (attachment.texture || isImageAttachment(attachment));
+    if (attachment.texture) {
+        const thumbnail = new Gtk.Image({ paintable: attachment.texture, pixel_size: THUMBNAIL_HEIGHT });
+        thumbnail.set_size_request(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
+        thumbnail.add_css_class('cusco-composer-attachment-thumbnail');
+        card.append(thumbnail);
+    } else if (image && attachmentPathExists(attachment)) {
+        const picture = new Gtk.Picture({ can_shrink: true, keep_aspect_ratio: true });
+        picture.set_content_fit(Gtk.ContentFit.COVER);
+        picture.set_size_request(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
+        picture.add_css_class('cusco-composer-attachment-thumbnail');
+        const imageButton = new Gtk.Button({
+            child: picture,
+            tooltip_text: `Open ${attachment.name}`,
+            valign: Gtk.Align.CENTER,
+        });
+        imageButton.add_css_class('flat');
+        imageButton.add_css_class('cusco-attachment-image-button');
+        imageButton.connect('clicked', () => options.onOpen({
+            path: attachment.path,
+            title: attachment.name,
+            mimeType: attachment.contentType ?? '',
+            sourceKind: options.onRemove ? 'composer-attachment' : 'message-attachment',
+            attachmentToReplace: options.attachmentToReplace ?? null,
+        }));
+        card.append(imageButton);
+        loadScaledImagePaintableAsync(
+            attachment.path,
+            THUMBNAIL_WIDTH,
+            THUMBNAIL_HEIGHT,
+            (paintable) => setLoadedPicturePaintable(picture, paintable),
+        );
+    } else {
+        const icon = new Gtk.Image({
+            icon_name: attachment.directory ? 'folder-symbolic'
+                : image ? 'image-missing-symbolic' : 'text-x-generic-symbolic',
+            pixel_size: 22,
+            valign: Gtk.Align.CENTER,
+        });
+        icon.add_css_class('cusco-composer-attachment-icon');
+        card.append(icon);
+    }
+    const textBox = new Gtk.Box({
+        orientation: Gtk.Orientation.VERTICAL,
+        spacing: 1,
+        valign: Gtk.Align.CENTER,
+    });
+    const nameLabel = new Gtk.Label({
+        label: attachment.name,
+        tooltip_text: attachment.path || attachment.name,
+        xalign: 0,
+        ellipsize: Pango.EllipsizeMode.END,
+        max_width_chars: 24,
+    });
+    const kindLabel = new Gtk.Label({
+        label: attachment.directory ? 'Folder' : image ? 'Image' : 'File',
+        xalign: 0,
+        ellipsize: Pango.EllipsizeMode.END,
+        max_width_chars: 24,
+    });
+    kindLabel.add_css_class('caption');
+    kindLabel.add_css_class('dim-label');
+    textBox.append(nameLabel);
+    textBox.append(kindLabel);
+    card.append(textBox);
+    if (options.onRemove) {
+        const removeButton = new Gtk.Button({
+            icon_name: 'window-close-symbolic',
+            tooltip_text: options.removeTooltip ?? `Remove ${attachment.name}`,
+            valign: Gtk.Align.CENTER,
+        });
+        removeButton.add_css_class('flat');
+        removeButton.add_css_class('circular');
+        removeButton.connect('clicked', options.onRemove);
+        card.append(removeButton);
+    }
+    return card;
 }

@@ -21,7 +21,6 @@ export function createMessage(role, content, options = {}) {
         reasoning: options.reasoning ?? null,
         usage: options.usage ?? null,
         toolCall: options.toolCall ?? null,
-        cronRun: options.cronRun ?? null,
         metadata: options.metadata && typeof options.metadata === 'object' && !Array.isArray(options.metadata)
             ? { ...options.metadata }
             : {},

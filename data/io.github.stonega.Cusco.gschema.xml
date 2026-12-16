@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
   <schema id="io.github.stonega.Cusco" path="/io/github/stonega/Cusco/">
+    <key name="quick-prompt-shortcut" type="as">
+      <default>['&lt;Super&gt;&lt;Shift&gt;Return']</default>
+      <summary>Global Quick Prompt shortcut</summary>
+      <description>Keyboard shortcuts used by the Cusco GNOME Shell extension. An empty list disables the shortcut.</description>
+    </key>
     <key name="active-provider" type="s">
       <default>''</default>
       <summary>Active AI provider</summary>

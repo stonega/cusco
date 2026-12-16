@@ -70,12 +70,6 @@ function getDefaultModelIndex(provider) {
     return selectedIndexOrNone(index, provider.models.length);
 }
 
-function getDefaultImageModelIndex(provider) {
-    const imageModels = provider.imageModels ?? [];
-    const index = imageModels.findIndex((model) => model.id === provider.defaultImageModelId);
-    return selectedIndexOrNone(index, imageModels.length);
-}
-
 function getImageModelIndex(provider, modelId) {
     const imageModels = provider?.imageModels ?? [];
     const index = imageModels.findIndex((model) => model.id === modelId);
@@ -87,7 +81,7 @@ function getImageProviderIndex(providers, providerId) {
     return selectedIndexOrNone(index, providers.length);
 }
 
-function canDisableProvider(providerConfigs, provider) {
+function canDisableProvider(provider) {
     return !provider.enabled || provider.implemented;
 }
 
@@ -641,7 +635,6 @@ function createProviderRow(providerConfigs, providerId, onChanged, syncAllRows, 
         removeButton.connect('clicked', () => options.onRemove(providerId));
         removeRow.add_suffix(removeButton);
         row.add_row(removeRow);
-        row._removeButton = removeButton;
     }
 
     const sync = () => {
@@ -659,7 +652,7 @@ function createProviderRow(providerConfigs, providerId, onChanged, syncAllRows, 
         enabledSwitch.set_active(currentProvider.enabled);
         enabledSwitch.set_sensitive(currentProvider.implemented
             && (currentProvider.enabled
-                ? canDisableProvider(providerConfigs, currentProvider)
+                ? canDisableProvider(currentProvider)
                 : canEnableProvider));
         enabledSwitch.set_tooltip_text(getEnabledRowSubtitle(currentProvider, canEnableProvider));
         enabledSwitch._syncing = false;
@@ -1401,9 +1394,6 @@ export function presentProviderSettingsDialog(
     const workspaceManager = typeof workspaceManagerOrOnChanged === 'function'
         ? null
         : workspaceManagerOrOnChanged;
-    const mcpManager = typeof mcpManagerOrOnChanged === 'function'
-        ? null
-        : mcpManagerOrOnChanged;
     const onChanged = [
         appSettingsOrOnChanged,
         memoryManagerOrOnChanged,

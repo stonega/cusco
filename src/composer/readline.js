@@ -102,7 +102,7 @@ function nextLinePosition(characters, cursor) {
     return Math.min(nextStart + column, nextEnd);
 }
 
-function editResult(characters, start, end, replacement, cursorOffset, {
+function editResult(start, end, replacement, cursorOffset, {
     killedText,
 } = {}) {
     const result = {
@@ -122,7 +122,7 @@ function editResult(characters, start, end, replacement, cursorOffset, {
 
 function deletionResult(characters, start, end, cursorOffset, rememberDeletion = false) {
     const killedText = characters.slice(start, end).join('');
-    return editResult(characters, start, end, '', cursorOffset, {
+    return editResult(start, end, '', cursorOffset, {
         killedText: rememberDeletion && killedText ? killedText : undefined,
     });
 }
@@ -304,7 +304,6 @@ export function planComposerReadlineEdit(
         const start = hasSelection ? selectionStart : cursor;
         const end = hasSelection ? selectionEnd : cursor;
         return editResult(
-            characters,
             start,
             end,
             replacement,
@@ -323,7 +322,6 @@ export function planComposerReadlineEdit(
 
         if (cursor < endOfLine) {
             return editResult(
-                characters,
                 cursor - 1,
                 cursor + 1,
                 `${characters[cursor]}${characters[cursor - 1]}`,
@@ -335,7 +333,6 @@ export function planComposerReadlineEdit(
             return movementResult(cursor);
 
         return editResult(
-            characters,
             cursor - 2,
             cursor,
             `${characters[cursor - 1]}${characters[cursor - 2]}`,

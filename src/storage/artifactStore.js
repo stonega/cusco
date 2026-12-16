@@ -337,10 +337,6 @@ export class ArtifactFileStore {
         return readBytes(this.revisionFilePath(artifactId, revisionId, relativePath));
     }
 
-    readRevisionText(artifactId, revisionId, relativePath) {
-        return new TextDecoder().decode(this.readRevisionFile(artifactId, revisionId, relativePath));
-    }
-
     readRevisionFiles(artifactId, revision) {
         const result = {};
 
@@ -352,24 +348,6 @@ export class ArtifactFileStore {
         }
 
         return result;
-    }
-
-    importExternalFile(artifactId, revisionId, sourcePath, options = {}) {
-        if (!GLib.file_test(sourcePath, GLib.FileTest.EXISTS))
-            throw new Error(`Artifact source file does not exist: ${sourcePath}`);
-
-        const targetName = normalizeArtifactBundlePath(
-            options.targetName ?? GLib.path_get_basename(sourcePath),
-        );
-
-        return this.writeRevision(artifactId, revisionId, {
-            [targetName]: {
-                content: readBytes(sourcePath),
-                mimeType: options.mimeType,
-            },
-        }, {
-            entrypoint: targetName,
-        });
     }
 
     removeUnindexedRevision(artifactId, revisionId) {

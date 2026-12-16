@@ -1133,20 +1133,20 @@ export function normalizeBashTimeoutSeconds(value) {
     return Math.min(MAX_BASH_TIMEOUT_SECONDS, Math.max(1, seconds));
 }
 
-function createBashSubprocess(command) {
+function createBashSubprocess(command, workingDirectory) {
     const bashPath = bashProgram();
     const setsidPath = setsidProgram();
     const argv = setsidPath
         ? [setsidPath, bashPath, '-lc', command]
         : [bashPath, '-lc', command];
 
-    return {
-        isolatedProcessGroup: Boolean(setsidPath),
-        subprocess: Gio.Subprocess.new(
-            argv,
-            Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE,
-        ),
-    };
+    const launcher = new Gio.SubprocessLauncher({
+        flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE,
+    });
+    if (workingDirectory)
+        launcher.set_cwd(workingDirectory);
+
+    return { isolatedProcessGroup: Boolean(setsidPath), subprocess: launcher.spawnv(argv) };
 }
 
 function terminateBashSubprocess(subprocess, isolatedProcessGroup) {
@@ -1204,7 +1204,7 @@ export async function runBashCommand(command, options = {}) {
         sudoPassword = null;
     }
 
-    const { subprocess, isolatedProcessGroup } = createBashSubprocess(normalizedCommand);
+    const { subprocess, isolatedProcessGroup } = createBashSubprocess(normalizedCommand, options.workingDirectory);
     const pipeCancellable = new Gio.Cancellable();
     const outputNotifier = createBashOutputNotifier(options.onOutput);
     let terminationRequested = false;

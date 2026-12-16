@@ -11,6 +11,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 import {EmergencyStopController} from './emergencyStop.js';
+import {TaskMenu} from './tasks.js';
 import {clutterKeySuffix} from './keyNames.js';
 import {
     buildIndicatorShimmerMarkup,
@@ -945,6 +946,7 @@ export default class CuscoComputerUseExtension extends Extension {
     }
 
     enable() {
+        this._tasks = new TaskMenu();
         this._escapeStopSourceId = 0;
         this._indicator = new PanelMenu.Button(0, 'Cusco computer use', false);
         this._indicator.add_style_class_name('cusco-computer-use-button');
@@ -1006,6 +1008,8 @@ export default class CuscoComputerUseExtension extends Extension {
     }
 
     disable() {
+        this._tasks?.destroy();
+        this._tasks = null;
         if (this._escapeStopSourceId)
             GLib.Source.remove(this._escapeStopSourceId);
         this._escapeStopSourceId = 0;

@@ -37,14 +37,6 @@ function waitForUiPresentation() {
     });
 }
 
-function pendingMessagesForTurn(messages) {
-    if (messages[0]?.automationJobId)
-        return messages.slice(0, 1);
-
-    const automationIndex = messages.findIndex((message) => message.automationJobId);
-    return automationIndex < 0 ? [...messages] : messages.slice(0, automationIndex);
-}
-
 export class TurnSubmission {
     constructor({
         conversations,
@@ -89,9 +81,6 @@ export class TurnSubmission {
         this._composerDraftsByConversation = composerDraftsByConversation;
         this._pendingUserMessagesByConversation = pendingUserMessagesByConversation;
         this._activeTurnsByConversation = turns;
-        this._getPendingConversationSendSourceId = getPendingConversationSendSourceId;
-        this._setPendingConversationSendSourceId = setPendingConversationSendSourceId;
-        this._getPendingAttachments = getPendingAttachments;
         this._addMessage = addMessage;
         this._addMessageIfActiveConversation = addMessageIfActiveConversation;
         this._appendStoppedMessage = appendStoppedMessage;
@@ -133,18 +122,12 @@ export class TurnSubmission {
     }
 
     _drainPendingUserMessages(conversationId) {
-        const queuedMessages = this._getPendingUserMessages(conversationId);
-        const pendingMessages = pendingMessagesForTurn(queuedMessages);
+        const pendingMessages = this._getPendingUserMessages(conversationId);
 
         if (pendingMessages.length === 0)
             return [];
 
-        const remainingMessages = queuedMessages.slice(pendingMessages.length);
-
-        if (remainingMessages.length > 0)
-            this._pendingUserMessagesByConversation.set(conversationId, remainingMessages);
-        else
-            this._pendingUserMessagesByConversation.delete(conversationId);
+        this._pendingUserMessagesByConversation.delete(conversationId);
         this._renderPendingUserMessages();
 
         const conversation = this._conversations.getConversation(conversationId);
@@ -169,17 +152,13 @@ export class TurnSubmission {
                     metadata: {
                         composerReferences: references,
                         composerText: pendingMessage.content,
-                        ...(pendingMessage.automationJobId
-                            ? { automationJobId: pendingMessage.automationJobId }
-                            : {}),
                     },
                 },
             );
 
             this._conversations.appendMessage(conversation.id, userMessage, { persist: 'async' });
             this._addMessageIfActiveConversation(conversation.id, userMessage);
-            if (!pendingMessage.automationJobId)
-                this._promptMemoryProposal(userMessage, conversation);
+            this._promptMemoryProposal(userMessage, conversation);
             messages.push(userMessage);
         }
 
@@ -189,12 +168,6 @@ export class TurnSubmission {
     }
 
     _drainPendingUserMessagesForRuntime(conversation, runtimeMessages) {
-        // Scheduled runs cannot join a live response or absorb queued chat input.
-        if (conversation.automationRun
-            || this._getPendingUserMessages(conversation.id)[0]?.automationJobId) {
-            return [];
-        }
-
         const messages = this._drainPendingUserMessages(conversation.id);
 
         for (const message of messages) {
@@ -214,7 +187,7 @@ export class TurnSubmission {
     }
 
     async _preparePendingUserMessageHooks(conversation, cancellable) {
-        const pendingMessages = pendingMessagesForTurn(this._getPendingUserMessages(conversation.id));
+        const pendingMessages = [...this._getPendingUserMessages(conversation.id)];
         const runtime = this._activeTurnsByConversation.get(conversation.id);
         let changed = false;
 
@@ -275,13 +248,9 @@ export class TurnSubmission {
         let presentationFinished = null;
 
         try {
-            const runtime = this._activeTurnsByConversation.get(conversation.id);
-            if (runtime)
-                runtime.automationRun = Boolean(this._getPendingUserMessages(conversation.id)[0]?.automationJobId);
-
-            const submittedIds = new Set(pendingMessagesForTurn(
-                this._getPendingUserMessages(conversation.id),
-            ).map((message) => message.id));
+            const submittedIds = new Set(
+                this._getPendingUserMessages(conversation.id).map((message) => message.id),
+            );
             await this._preparePendingUserMessageHooks(conversation, cancellable);
 
             if (!submittedIds.has(this._getPendingUserMessages(conversation.id)[0]?.id))
@@ -299,7 +268,6 @@ export class TurnSubmission {
 
             const responseResult = await this._streamAssistantResponse(conversation.id, {
                 cancellable,
-                automationMessage: messages[0].metadata?.automationJobId ? messages[0] : null,
                 onPresentationSettling: (promise) => {
                     presentationFinished = promise;
                 },

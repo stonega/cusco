@@ -1,6 +1,6 @@
 import Gio from 'gi://Gio?version=2.0';
 import GLib from 'gi://GLib?version=2.0';
-import WebKit from 'gi://WebKit?version=6.0';
+import gi from 'gi';
 
 import { normalizeArtifactBundlePath } from '../../storage/artifactStore.js';
 
@@ -89,6 +89,8 @@ function finishRequestDenied(request) {
 
 export class ArtifactWebRuntime {
     constructor(artifactManager) {
+        const WebKit = gi.require('WebKit', '6.0');
+        this._webKit = WebKit;
         this._artifacts = artifactManager;
         this.context = WebKit.WebContext.new();
         this.networkSession = WebKit.NetworkSession.new_ephemeral();
@@ -140,6 +142,7 @@ export class ArtifactWebRuntime {
     }
 
     createWebView(resolved, options = {}) {
+        const WebKit = this._webKit;
         const capabilities = resolved.artifact.capabilities ?? [];
         const scriptsEnabled = capabilities.includes('scripts');
         const persistentStorageEnabled = capabilities.includes('persistent-storage');

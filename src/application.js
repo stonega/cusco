@@ -7,21 +7,13 @@ import Gtk from 'gi://Gtk?version=4.0';
 
 import { APP_ID } from './appInfo.js';
 import { CuscoWindow } from './window.js';
+import { DesktopTasks } from './desktopTasks.js';
+import { QuickPrompt } from './quickPrompt.js';
+import { parseDesktopCommand } from './quickPromptContext.js';
 import { installSearchProvider } from './searchProvider.js';
 import { getDefaultCatalogService } from './providers/catalog.js';
 
 export { APP_ID };
-
-export function automationIdFromArguments(args = []) {
-    const values = Array.from(args, (value) => String(value ?? ''));
-    const inline = values.find((value) => value.startsWith('--run-automation='));
-
-    if (inline)
-        return inline.slice('--run-automation='.length).trim();
-
-    const index = values.indexOf('--run-automation');
-    return index >= 0 ? String(values[index + 1] ?? '').trim() : '';
-}
 
 let applicationStylesInstalled = false;
 
@@ -77,6 +69,8 @@ class CuscoApplication extends Adw.Application {
     vfunc_startup() {
         super.vfunc_startup();
         this._installActions();
+        this.desktopTasks = new DesktopTasks(this, () => this.mainWindow);
+        this.connect('window-removed', () => this.desktopTasks.sync());
         this._searchProvider = installSearchProvider(this);
         getDefaultCatalogService().start();
     }
@@ -86,95 +80,101 @@ class CuscoApplication extends Adw.Application {
         super.vfunc_shutdown();
     }
 
-    vfunc_activate() {
+    get mainWindow() {
+        return this.get_windows().find(window => window instanceof CuscoWindow);
+    }
+
+    _ensureMainWindow() {
         installApplicationStyles();
+        return this.mainWindow ?? new CuscoWindow(this);
+    }
 
-        let window = this.active_window;
-
-        if (!window)
-            window = new CuscoWindow(this);
-
-        if (this._headlessAutomationWindow === window) {
-            this._headlessAutomationWindow = null;
-
-            if (this._automationHoldActive) {
-                this._automationHoldActive = false;
-                this.release();
-            }
-        }
-
+    vfunc_activate() {
+        const window = this._ensureMainWindow();
         window.present();
     }
 
     vfunc_command_line(commandLine) {
-        const args = commandLine.get_arguments();
-        const automationId = automationIdFromArguments(args);
+        const command = parseDesktopCommand(commandLine.get_arguments().slice(1));
+        if (!command)
+            return 1;
 
-        if (automationId) {
-            installApplicationStyles();
-            let window = this.active_window;
-
-            if (!window) {
-                window = new CuscoWindow(this);
-                this._headlessAutomationWindow = window;
-                this._automationHoldActive = true;
-                this.hold();
-            }
-
-            this._automationRunCount = (this._automationRunCount ?? 0) + 1;
-
-            window.runAutomation(automationId).catch((error) => {
-                logError(error, `Failed to run automation ${automationId}`);
-            }).finally(() => {
-                this._automationRunCount = Math.max(0, (this._automationRunCount ?? 1) - 1);
-
-                if (this._automationRunCount > 0 || this._headlessAutomationWindow !== window)
-                    return;
-
-                this._headlessAutomationWindow = null;
-                window.close();
-
-                if (this._automationHoldActive) {
-                    this._automationHoldActive = false;
-                    this.release();
-                }
-
-                this.quit();
-            });
-            return 0;
+        if (command.quick) {
+            this._openQuickPrompt(command);
+        } else {
+            this.activate();
+            if (command.newChat)
+                this.mainWindow.createNewConversation();
         }
-
-        this.activate();
-
-        const window = this.active_window;
-
-        if (args.includes('--new-chat'))
-            window?.createNewConversation();
-
-        if (args.includes('--quick-prompt'))
-            window?.focusComposer();
-
         return 0;
     }
 
+    _openQuickPrompt(command = {}) {
+        installApplicationStyles();
+        this._prompts ??= new Set();
+        if (!this._prompt || command.paths?.length) {
+            const prompt = new QuickPrompt(this, draft => {
+                const window = this._ensureMainWindow();
+                try {
+                    window.sendQuickPrompt(draft);
+                } catch (error) {
+                    if (!window.get_visible() && !window._activeTurnsByConversation.size)
+                        window.closeAfterTask();
+                    throw error;
+                }
+            });
+            this._prompts.add(prompt);
+            prompt.window.connect('close-request', () => {
+                this._prompts.delete(prompt);
+                return false;
+            });
+            prompt.present(command);
+            return;
+        }
+        this._prompt.present(command);
+    }
+
+    get _prompt() {
+        const prompts = Array.from(this._prompts ?? []);
+        return prompts.find(prompt => prompt.window.is_active) ?? prompts.at(-1);
+    }
+
     _installActions() {
+        const quick = new Gio.SimpleAction({ name: 'quick-prompt' });
+        quick.connect('activate', () => this._openQuickPrompt());
+        this.add_action(quick);
+
         const newChatAction = new Gio.SimpleAction({ name: 'new-chat' });
-        newChatAction.connect('activate', () => this.active_window?.createNewConversation());
+        newChatAction.connect('activate', () => {
+            this.activate();
+            this.mainWindow.createNewConversation();
+        });
         this.add_action(newChatAction);
         this.set_accels_for_action('app.new-chat', ['<primary>n']);
 
         const preferencesAction = new Gio.SimpleAction({ name: 'preferences' });
-        preferencesAction.connect('activate', () => this.active_window?.showSettings());
+        preferencesAction.connect('activate', () => {
+            this.activate();
+            this.mainWindow.showSettings();
+        });
         this.add_action(preferencesAction);
         this.set_accels_for_action('app.preferences', ['<primary>comma']);
 
         const commandPaletteAction = new Gio.SimpleAction({ name: 'command-palette' });
-        commandPaletteAction.connect('activate', () => this.active_window?.showCommandPalette());
+        commandPaletteAction.connect('activate', () => {
+            this.activate();
+            this.mainWindow.showCommandPalette();
+        });
         this.add_action(commandPaletteAction);
         this.set_accels_for_action('app.command-palette', ['<primary>k']);
 
         const focusComposerAction = new Gio.SimpleAction({ name: 'focus-composer' });
-        focusComposerAction.connect('activate', () => this.active_window?.focusComposer());
+        focusComposerAction.connect('activate', () => {
+            if (this._prompt?.window.is_active)
+                this._prompt.focus();
+            else
+                this.mainWindow?.focusComposer();
+        });
         this.add_action(focusComposerAction);
         this.set_accels_for_action('app.focus-composer', ['<primary>l']);
 

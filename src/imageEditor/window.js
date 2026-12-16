@@ -984,7 +984,6 @@ export const ImageViewerWindow = GObject.registerClass({
             active: this._cropPortrait,
             group: landscape,
         });
-        this._cropLandscapeButton = landscape;
         this._cropPortraitButton = portrait;
         landscape.connect('toggled', () => {
             if (landscape.get_active()) {
@@ -1113,7 +1112,6 @@ export const ImageViewerWindow = GObject.registerClass({
             this._beginInlineTextEdit(annotation);
         });
         this._drawingArea.add_controller(textEditClick);
-        this._textEditClickGesture = textEditClick;
 
         const scroll = new Gtk.EventControllerScroll({
             flags: Gtk.EventControllerScrollFlags.VERTICAL,

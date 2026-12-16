@@ -1238,6 +1238,9 @@ export function createMessageContent(body, options = {}) {
             render(true);
         }
     };
+    if (!renderingOptions.streaming)
+        return container;
+
     container.connect('notify::root', () => {
         if (container.get_root()) {
             wasRooted = true;

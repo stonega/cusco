@@ -7,7 +7,6 @@ import {
 import GLib from 'gi://GLib';
 import {
     APP_ID as APPLICATION_APP_ID,
-    automationIdFromArguments,
     CuscoApplication,
 } from '../src/application.js';
 import { ArtifactManager } from '../src/artifacts/manager.js';
@@ -30,12 +29,6 @@ import {
     WELCOME_CONVERSATION_TITLE,
     WELCOME_MESSAGE_CONTENT,
 } from '../src/chat/welcome.js';
-import { presentAutomationDialog } from '../src/cron/dialog.js';
-import {
-    createAutomationCreateTool,
-    createCronCreateTool,
-    CronJobManager,
-} from '../src/cron/manager.js';
 import { ComputerUseService } from '../src/computerUse/service.js';
 import { ComputerUseManager } from '../src/computerUse/manager.js';
 import { BackgroundDesktopPreview } from '../src/computerUse/desktopPreview.js';
@@ -124,6 +117,16 @@ import {
     shouldAutoSendQueuedMessages,
     shouldSendSudoPasswordNotification,
 } from '../src/window.js';
+
+for (const [name, value] of Object.entries({
+    CuscoWindow, ComputerUseManager, BackgroundDesktopPreview,
+    canonicalHookToolName, discoverHookSources, workspaceHooksPath,
+    HookAuditStore, createTurnHookContext, HookManager, reduceHookRuns,
+    runHookCommand, HookTrustStore, createHooksConfigGroup,
+})) {
+    if (typeof value !== 'function')
+        throw new Error(`Expected a callable export for ${name}`);
+}
 
 if (APP_ID !== 'io.github.stonega.Cusco')
     throw new Error(`Unexpected application id: ${APP_ID}`);
@@ -514,18 +517,6 @@ if (typeof ArtifactManager !== 'function'
     || typeof createArtifactWorkspace !== 'function'
     || typeof artifactContentSecurityPolicy !== 'function') {
     throw new Error('Full artifact support modules did not import');
-}
-
-if (typeof CronJobManager !== 'function'
-    || typeof createAutomationCreateTool !== 'function'
-    || typeof createCronCreateTool !== 'function'
-    || typeof presentAutomationDialog !== 'function') {
-    throw new Error('Cron manager helpers did not import');
-}
-
-if (automationIdFromArguments(['cusco', '--run-automation', 'job-123']) !== 'job-123'
-    || automationIdFromArguments(['cusco', '--run-automation=job-456']) !== 'job-456') {
-    throw new Error('Automation command-line arguments were not parsed');
 }
 
 if (typeof parseMarkdownBlocks !== 'function' || typeof markdownToPangoMarkup !== 'function')

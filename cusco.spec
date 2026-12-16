@@ -27,6 +27,8 @@ Requires:       gtksourceview5
 Requires:       hicolor-icon-theme
 Requires:       libadwaita
 Requires:       libsecret
+Requires:       libportal
+Recommends:     nautilus-python
 Requires:       libsoup3
 Requires:       webkitgtk6.0
 
@@ -59,6 +61,8 @@ appstreamcli validate --no-net \
 %{_bindir}/cusco
 %{_datadir}/applications/io.github.stonega.Cusco.desktop
 %{_datadir}/cusco/
+%{_datadir}/dbus-1/services/io.github.stonega.Cusco.service
+%{_datadir}/nautilus-python/extensions/cusco.py
 %{_datadir}/glib-2.0/schemas/io.github.stonega.Cusco.gschema.xml
 %{_datadir}/gnome-shell/extensions/cusco-computer-use@stonega/
 %{_datadir}/gnome-shell/search-providers/io.github.stonega.Cusco.search-provider.ini

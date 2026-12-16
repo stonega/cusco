@@ -1,3 +1,19 @@
+conf_desktop = configuration_data()
+conf_desktop.set('APP_ID', application_id)
+conf_desktop.set('BINDIR', bindir)
+configure_file(
+  input: application_id + '.service.in',
+  output: application_id + '.service',
+  configuration: conf_desktop,
+  install: true,
+  install_dir: datadir / 'dbus-1' / 'services',
+)
+
+install_data(
+  'nautilus/cusco.py',
+  install_dir: datadir / 'nautilus-python' / 'extensions',
+)
+
 configure_file(
   input: application_id + '.desktop.in',
   output: application_id + '.desktop',

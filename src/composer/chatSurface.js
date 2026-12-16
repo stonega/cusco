@@ -1,5 +1,4 @@
 import Adw from 'gi://Adw?version=1';
-import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio?version=2.0';
 import GLib from 'gi://GLib?version=2.0';
 import GObject from 'gi://GObject?version=2.0';
@@ -9,9 +8,8 @@ import Pango from 'gi://Pango?version=1.0';
 import { drawContextUsageChart } from '../chat/composerUsage.js';
 import { normalizeComposerReferences } from './presentation.js';
 import { ModelPicker } from '../providers/modelPicker.js';
-import { createBundledIcon } from '../bundledIcons.js';
+import { createAttachmentRow, createAttachButton, createComposerInput, isComposerSendKey } from './widgets.js';
 
-const ATTACHMENT_ICON_FILE = 'attachment-symbolic.svg';
 const EMPTY_STATE_FRAME_WIDTH_RATIO = 1 / 3;
 const EMPTY_STATE_FRAME_ASPECT_RATIO = 176 / 236;
 const EMPTY_STATE_VERTICAL_RATIO = 0.618;
@@ -366,38 +364,13 @@ export class ChatSurfaceBuilder {
             spacing: 8,
         });
 
-        this._attachmentRow = new Gtk.Box({
-            orientation: Gtk.Orientation.HORIZONTAL,
-            spacing: 6,
-            visible: false,
-        });
-        this._attachmentRow.add_css_class('cusco-attachment-row');
-        this._attachmentPreviewList = new Gtk.Box({
-            orientation: Gtk.Orientation.HORIZONTAL,
-            spacing: 8,
-            hexpand: true,
-        });
-        this._attachmentPreviewScroller = new Gtk.ScrolledWindow({
-            child: this._attachmentPreviewList,
-            hexpand: true,
-            hscrollbar_policy: Gtk.PolicyType.AUTOMATIC,
-            vscrollbar_policy: Gtk.PolicyType.NEVER,
-            min_content_height: 42,
-            max_content_height: 50,
-            propagate_natural_height: true,
-        });
-        this._attachmentPreviewScroller.add_css_class('cusco-attachment-preview-scroller');
-        this._attachmentRow.append(this._attachmentPreviewScroller);
+        const attachments = createAttachmentRow();
+        this._attachmentRow = attachments.attachmentRow;
+        this._attachmentPreviewList = attachments.attachmentPreviewList;
+        this._attachmentPreviewScroller = attachments.attachmentPreviewScroller;
         this._pendingUserMessagesRow = this._createPendingUserMessagesRow();
 
-        this._attachButton = new Gtk.Button({
-            tooltip_text: 'Attach file or image',
-            valign: Gtk.Align.CENTER,
-        });
-        this._attachButton.set_child(createBundledIcon(ATTACHMENT_ICON_FILE, 'mail-attachment-symbolic'));
-        this._attachButton.add_css_class('flat');
-        this._attachButton.add_css_class('circular');
-        this._attachButton.connect('clicked', () => this._attachFileContext());
+        this._attachButton = createAttachButton(() => this._attachFileContext());
 
         this._promptMenuButton = this._createPromptMenuButton();
         this._promptMenuButton.set_valign(Gtk.Align.CENTER);
@@ -432,63 +405,18 @@ export class ChatSurfaceBuilder {
                 this._syncUserMessageReferenceStyles();
             },
         );
-        this._composer = new Gtk.TextView({
-            buffer: this._composerBuffer,
-            accepts_tab: false,
-            hexpand: true,
-            top_margin: 8,
-            bottom_margin: 26,
-            left_margin: 10,
-            right_margin: 10,
-            wrap_mode: Gtk.WrapMode.WORD_CHAR,
-        });
-        this._composer.add_css_class('cusco-composer-text');
+        const input = createComposerInput(this._composerBuffer);
+        this._composer = input.composer;
+        this._composerPlaceholder = input.composerPlaceholder;
+        this._composerScroller = input.composerScroller;
+        this._composerInlineControls = input.composerInlineControls;
+        this._composerHint = input.composerHint;
         this._composer.connect('paste-clipboard', () => {
             if (!this._pasteClipboardContentIfAvailable())
                 return;
 
             GObject.signal_stop_emission_by_name(this._composer, 'paste-clipboard');
         });
-
-        this._composerPlaceholder = new Gtk.Label({
-            label: 'Message Cusco',
-            xalign: 0,
-            yalign: 0,
-            halign: Gtk.Align.START,
-            valign: Gtk.Align.START,
-            margin_top: 10,
-            margin_start: 12,
-        });
-        this._composerPlaceholder.add_css_class('dim-label');
-        this._composerPlaceholder.set_can_target(false);
-
-        this._composerScroller = new Gtk.ScrolledWindow({
-            child: this._composer,
-            hexpand: true,
-            min_content_height: 88,
-            max_content_height: 176,
-            propagate_natural_height: true,
-            hscrollbar_policy: Gtk.PolicyType.NEVER,
-            vscrollbar_policy: Gtk.PolicyType.AUTOMATIC,
-        });
-        this._composerScroller.add_css_class('cusco-composer-input');
-
-        const composerOverlay = new Gtk.Overlay({
-            child: this._composerScroller,
-            hexpand: true,
-        });
-        composerOverlay.add_overlay(this._composerPlaceholder);
-
-        const composerInlineControls = new Gtk.Box({
-            orientation: Gtk.Orientation.HORIZONTAL,
-            spacing: 4,
-            halign: Gtk.Align.START,
-            valign: Gtk.Align.END,
-            margin_start: 8,
-            margin_bottom: 5,
-        });
-        composerInlineControls.add_css_class('cusco-composer-inline-controls');
-        this._composerInlineControls = composerInlineControls;
 
         this._composerUsageFraction = 0;
         this._composerUsageChart = new Gtk.DrawingArea({
@@ -507,24 +435,9 @@ export class ChatSurfaceBuilder {
         usageMotionController.connect('enter', () => this._composerUsagePopover?.popup());
         usageMotionController.connect('leave', () => this._composerUsagePopover?.popdown());
         this._composerUsageChart.add_controller(usageMotionController);
-        composerInlineControls.append(this._attachButton);
-        composerInlineControls.append(this._promptMenuButton);
-        composerInlineControls.append(this._composerUsageChart);
-        composerOverlay.add_overlay(composerInlineControls);
-
-        this._composerHint = new Gtk.Label({
-            xalign: 1,
-            yalign: 1,
-            halign: Gtk.Align.END,
-            valign: Gtk.Align.END,
-            margin_end: 12,
-            margin_bottom: 8,
-        });
-        this._composerHint.add_css_class('caption');
-        this._composerHint.add_css_class('dim-label');
-        this._composerHint.set_can_target(false);
-        composerOverlay.add_overlay(this._composerHint);
-
+        this._composerInlineControls.append(this._attachButton);
+        this._composerInlineControls.append(this._promptMenuButton);
+        this._composerInlineControls.append(this._composerUsageChart);
         const sendMessage = () => {
             const text = this._getComposerText().trim();
             const conversationId = this._conversations.activeConversation?.id ?? null;
@@ -611,15 +524,8 @@ export class ChatSurfaceBuilder {
             if (this._handleComposerReadlineKey(keyval, state))
                 return true;
 
-            const isEnter = keyval === Gdk.KEY_Return || keyval === Gdk.KEY_KP_Enter;
-            const shiftPressed = (state & Gdk.ModifierType.SHIFT_MASK) !== 0;
-            const controlPressed = (state & Gdk.ModifierType.CONTROL_MASK) !== 0;
-
-            if (isEnter
-                && !shiftPressed
-                && (this._activeQuestionSessionForConversation(
-                    this._conversations.activeConversation?.id,
-                ) || this._appSettings.sendWithEnter || controlPressed)) {
+            if (isComposerSendKey(keyval, state, this._appSettings.sendWithEnter
+                || this._activeQuestionSessionForConversation(this._conversations.activeConversation?.id))) {
                 sendMessage();
                 return true;
             }
@@ -642,7 +548,7 @@ export class ChatSurfaceBuilder {
         this._syncComposerUsageChart();
         this._syncComposerHint();
 
-        composerRow.append(composerOverlay);
+        composerRow.append(input.frame);
 
         const composerSuggestionPanel = this._createComposerSuggestionPanel();
         const composerDeckLayout = new Gtk.Box({

@@ -22,3 +22,18 @@
 .cusco-computer-use-label {
   font-weight: 600;
 }
+
+.cusco-task-text {
+  width: 18em;
+  spacing: 2px;
+}
+
+.cusco-task-status {
+  font-size: 0.85em;
+  font-weight: normal;
+}
+
+.cusco-task-stop {
+  padding: 8px;
+  border-radius: 16px;
+}
