@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.5.57] - 2026-12-16
+
 ### Added
 
 - Open Quick Prompt with Super+Shift+Enter or from Files, then follow, open or stop active tasks in the GNOME top bar.
@@ -18,7 +20,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Reduce memory use when starting Cusco, switching between chats, opening Usage, and saving long messages.
 - Move the Gemini chat default to 3.8 Flash and the Gemini and Grok image defaults to Nano Banana 2.1 and Grok Imagine Image 2.0.
-- Move Fedora COPR publishing to the local release process; GitHub Actions no longer submits COPR builds or requires COPR credentials.
+- Move Fedora COPR publishing to the local release process. GitHub Actions no longer submits COPR builds or requires COPR credentials.
 
 ### Removed
 
@@ -613,7 +615,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 Earlier releases are available on the [GitHub releases page](https://github.com/stonega/cusco/releases).
 
-[Unreleased]: https://github.com/stonega/cusco/compare/v0.5.56...HEAD
+[Unreleased]: https://github.com/stonega/cusco/compare/v0.5.57...HEAD
+[0.5.57]: https://github.com/stonega/cusco/compare/v0.5.56...v0.5.57
 [0.5.56]: https://github.com/stonega/cusco/compare/v0.5.55...v0.5.56
 [0.5.55]: https://github.com/stonega/cusco/compare/v0.5.54...v0.5.55
 [0.5.54]: https://github.com/stonega/cusco/compare/v0.5.53...v0.5.54
