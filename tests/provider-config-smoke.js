@@ -300,11 +300,10 @@ const gemini38Model = defaultStore.resolve('gemini', 'gemini-3.8-flash').model;
 if (gemini38Model.contextWindowTokens !== 1048576 || gemini38Model.maxOutputTokens !== 65536)
     throw new Error('Gemini 3.8 Flash token limits should match the documented API limits');
 
-if (defaultStore.resolve('gemini', 'gemini-3.6-flash').model.contextWindowTokens !== 1048576)
-    throw new Error('Gemini 3.6 Flash context window should match the documented input token limit');
+const geminiHeliumModel = defaultStore.resolve('gemini', 'gemini-helium').model;
 
-if (defaultStore.resolve('gemini', 'gemini-3.5-flash-lite').model.contextWindowTokens !== 1048576)
-    throw new Error('Gemini 3.5 Flash-Lite context window should match the documented input token limit');
+if (geminiHeliumModel.contextWindowTokens !== 1048576 || geminiHeliumModel.maxOutputTokens !== 65536)
+    throw new Error('Gemini Helium token limits should match the documented API limits');
 
 if (defaultStore.resolve('grok', 'grok4.6').model.id !== 'grok-4.6')
     throw new Error('Grok 4.6 alias should resolve to the canonical model id');
@@ -693,22 +692,20 @@ const geminiProvider = defaultStore.getProvider('gemini');
 const expectedGeminiModelIds = [
     'gemini-4-carbon',
     'gemini-4-neon',
+    'gemini-helium',
     'gemini-4-hydrogen',
     'gemini-4-argon',
     'gemini-3.8-flash',
-    'gemini-3.6-flash',
-    'gemini-3.5-flash-lite',
-    'gemini-3.1-pro-preview',
 ];
 
-if (geminiProvider.defaultModelId !== 'gemini-3.8-flash')
-    throw new Error('Gemini 3.8 Flash should be the built-in Gemini default');
+if (geminiProvider.defaultModelId !== 'gemini-4-neon')
+    throw new Error('Gemini 4 Neon should be the built-in Gemini default');
 
-if (geminiProvider.models.some((model) => model.id === 'gemini-3.1-pro'))
-    throw new Error('Gemini model list still contains stale gemini-3.1-pro id');
+if (geminiProvider.models.some((model) => ['gemini-3.1-pro', 'gemini-3.1-pro-preview', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'].includes(model.id)))
+    throw new Error('Gemini model list still contains retired Gemini 3.1/3.5/3.6 ids');
 
-if (!geminiProvider.models.some((model) => model.id === 'gemini-3.1-pro-preview'))
-    throw new Error('Gemini 3.1 Pro preview model was not configured');
+if (!geminiProvider.models.some((model) => model.id === 'gemini-helium'))
+    throw new Error('Gemini Helium model was not configured');
 
 if (geminiProvider.models.map((model) => model.id).join(',') !== expectedGeminiModelIds.join(','))
     throw new Error(`Gemini model list should only include the curated Gemini chat models: ${geminiProvider.models.map((model) => model.id).join(', ')}`);
@@ -740,20 +737,19 @@ if (defaultStore.getThinkingLevels('gemini', 'gemini-3.8-flash').join(',') !== '
     throw new Error('Gemini 3.8 Flash should expose low/medium/high thinking and default to Medium');
 }
 
-if (!defaultStore.getThinkingLevels('gemini', 'gemini-3.6-flash').includes('minimal'))
-    throw new Error('Gemini 3.6 Flash minimal thinking level was not configured');
+if (defaultStore.getThinkingLevels('gemini', 'gemini-helium').join(',') !== 'minimal,low,medium,high,xhigh'
+    || defaultStore.getDefaultThinkingLevel('gemini', 'gemini-helium') !== 'high') {
+    throw new Error('Gemini Helium should expose minimal/low/medium/high/xhigh thinking and default to High');
+}
 
-if (!defaultStore.getThinkingLevels('gemini', 'gemini-3.5-flash-lite').includes('minimal'))
-    throw new Error('Gemini 3.5 Flash-Lite minimal thinking level was not configured');
-
-if (defaultStore.getThinkingLevels('gemini', 'gemini-3.1-pro-preview').includes('minimal'))
-    throw new Error('Gemini 3.1 Pro should not expose minimal thinking');
+if (defaultStore.getThinkingLevels('gemini', 'gemini-4-carbon').includes('minimal'))
+    throw new Error('Gemini 4 Carbon should not expose minimal thinking');
 
 const staleGeminiSettings = new MemorySettings({
     strings: {
         'active-provider': 'gemini',
         'active-model': 'gemini-3.1-pro',
-        'provider-default-models': '{"gemini":"gemini-3.1-pro"}',
+        'provider-default-models': '{"gemini":"gemini-3.1-pro-preview"}',
         'provider-discovered-models': '{"gemini":[{"id":"gemini-3.1-pro","name":"Gemini 3.1 Pro"},{"id":"gemini-2.5-flash","name":"Gemini 2.5 Flash"}]}',
     },
     strv: {
@@ -766,34 +762,34 @@ const staleGeminiStore = new ProviderConfigStore(undefined, {
     envLookup: () => '',
 });
 
-if (staleGeminiStore.getDefaultModel('gemini').id !== 'gemini-3.1-pro-preview')
-    throw new Error('Stale Gemini default model id was not migrated');
+if (staleGeminiStore.getDefaultModel('gemini').id !== 'gemini-4-carbon')
+    throw new Error('Stale Gemini 3.1 Pro default model id was not migrated to Gemini 4 Carbon');
 
-if (staleGeminiStore.getActiveSelection().model.id !== 'gemini-3.1-pro-preview')
-    throw new Error('Stale Gemini active model id was not migrated');
+if (staleGeminiStore.getActiveSelection().model.id !== 'gemini-4-carbon')
+    throw new Error('Stale Gemini 3.1 Pro active model id was not migrated to Gemini 4 Carbon');
 
 if (staleGeminiStore.getProvider('gemini').models.some((model) => model.id.startsWith('gemini-2.')))
     throw new Error('Unsupported Gemini 2.x model was loaded from persisted settings');
 
-const retainedGemini36Settings = new MemorySettings({
+const retiredGemini36Settings = new MemorySettings({
     strings: {
         'active-provider': 'gemini',
         'active-model': 'gemini-3.6-flash',
-        'provider-default-models': '{"gemini":"gemini-3.6-flash"}',
+        'provider-default-models': '{"gemini":"gemini-3.5-flash-lite"}',
     },
     strv: {
         'enabled-providers': ['gemini'],
     },
 });
-const retainedGemini36Store = new ProviderConfigStore(undefined, {
-    settings: retainedGemini36Settings,
+const retiredGemini36Store = new ProviderConfigStore(undefined, {
+    settings: retiredGemini36Settings,
     apiKeyStore: new MemoryApiKeyStore({ gemini: 'gemini-key' }),
     envLookup: () => '',
 });
 
-if (retainedGemini36Store.getDefaultModel('gemini').id !== 'gemini-3.6-flash'
-    || retainedGemini36Store.getActiveSelection().model.id !== 'gemini-3.6-flash') {
-    throw new Error('Valid persisted Gemini 3.6 Flash selections should remain unchanged');
+if (retiredGemini36Store.getDefaultModel('gemini').id !== 'gemini-3.8-flash'
+    || retiredGemini36Store.getActiveSelection().model.id !== 'gemini-3.8-flash') {
+    throw new Error('Retired Gemini 3.5 Flash-Lite / 3.6 Flash selections should migrate to Gemini 3.8 Flash');
 }
 
 const retiredGeminiFlashSettings = new MemorySettings({

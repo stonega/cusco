@@ -7,11 +7,20 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Add Google Gemini Helium (`gemini-helium`) with a 1M-token context window and Minimal, Low, Medium, High, and X-High thinking levels.
+
 ### Changed
 
+- Move the Gemini default model to Gemini 4 Neon (`gemini-4-neon`).
 - Improve startup, streaming Markdown rendering, animation, chat search, history saving, sidebar formatting, and Usage aggregation performance by eliminating O(N²) hot paths, coalescing Pango layout passes, caching Bloom/date/catalog lookups, and lazy-loading MathJax, Usage, Plugins, Settings, and the Image Editor.
 - Move the Kimi default model to Kimi K3.1 Pro (`kimi-k3.1-pro`).
 - Improve Usage card provider-icon physics with rounded-square colliders, realistic gravity and bounce, non-overlapping drops, and true equilibrium settling so icons no longer freeze mid-tip.
+
+### Removed
+
+- Remove retired Gemini 3.6 Flash, Gemini 3.5 Flash-Lite, and Gemini 3.1 Pro Preview chat models from the picker; saved selections migrate to Gemini 3.8 Flash and Gemini 4 Carbon.
 
 ## [0.5.57] - 2026-12-16
 

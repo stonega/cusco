@@ -51,10 +51,9 @@ support keep the chat picker disabled.
 | Anthropic | `claude-sonnet-5` | `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-fable-5` | `Low`, `Medium`, `High`, `X-High`, `Max` |
 | Anthropic | `claude-sonnet-5` | `claude-haiku-5-5`, `claude-opus-5`, `claude-sonnet-5` | `Off`, `Low`, `Medium`, `High`, `X-High`, `Max` |
 | Anthropic | `claude-sonnet-5` | `claude-haiku-4-5` | `Off`, `Auto`, `Low`, `Medium`, `High` |
-| Google Gemini | `gemini-3.8-flash` | `gemini-4-neon`, `gemini-4-hydrogen` | `Low`, `Medium`, `High`, `X-High` |
-| Google Gemini | `gemini-3.8-flash` | `gemini-4-carbon`, `gemini-4-argon`, `gemini-3.8-flash` | `Low`, `Medium`, `High` |
-| Google Gemini | `gemini-3.8-flash` | `gemini-3.6-flash`, `gemini-3.5-flash-lite` | `Minimal`, `Auto`, `Low`, `Medium`, `High` |
-| Google Gemini | `gemini-3.8-flash` | `gemini-3.1-pro-preview` | `Auto`, `Low`, `Medium`, `High` |
+| Google Gemini | `gemini-4-neon` | `gemini-helium` | `Minimal`, `Low`, `Medium`, `High`, `X-High` |
+| Google Gemini | `gemini-4-neon` | `gemini-4-neon`, `gemini-4-hydrogen` | `Low`, `Medium`, `High`, `X-High` |
+| Google Gemini | `gemini-4-neon` | `gemini-4-carbon`, `gemini-4-argon`, `gemini-3.8-flash` | `Low`, `Medium`, `High` |
 | Kimi | `kimi-k3.1-pro` | `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed` | `Low`, `High`, `Max` |
 | Kimi | `kimi-k3.1-pro` | `kimi-k3` | `Max` |
 | Kimi | `kimi-k3.1-pro` | `kimi-k2.7-code` | `Auto` |
@@ -97,10 +96,7 @@ from the built-in model metadata.
 | Anthropic | `claude-opus-5` | 1M tokens |
 | Anthropic | `claude-sonnet-5` | 1M tokens |
 | Anthropic | `claude-haiku-4-5` | 200K tokens |
-| Google Gemini | `gemini-4-carbon`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-argon`, `gemini-3.8-flash` | 1,048,576 tokens |
-| Google Gemini | `gemini-3.6-flash` | 1,048,576 tokens |
-| Google Gemini | `gemini-3.5-flash-lite` | 1,048,576 tokens |
-| Google Gemini | `gemini-3.1-pro-preview` | 1,048,576 tokens |
+| Google Gemini | `gemini-4-carbon`, `gemini-4-neon`, `gemini-helium`, `gemini-4-hydrogen`, `gemini-4-argon`, `gemini-3.8-flash` | 1,048,576 tokens |
 | Kimi | `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed` | 1,048,576 tokens |
 | Kimi | `kimi-k3` | 1M tokens |
 | Kimi | `kimi-k2.7-code` | 256K tokens |
@@ -137,11 +133,12 @@ models that use its OpenAI-compatible image generation endpoint.
 
 - OpenAI normalizes the `gpt-5.6` alias to `gpt-5.6-sol`. GPT-6.2 Astra
   and Sol require reasoning. GPT-6.1 Terra and GPT-6 Luna also offer `Off`.
-- Gemini migrates saved `gemini-3.5-flash` and `gemini-3.7-flash` IDs to
-  `gemini-3.8-flash`, `gemini-3.1-pro` to `gemini-3.1-pro-preview`,
+- Gemini migrates saved `gemini-3.5-flash`, `gemini-3.5-flash-lite`,
+  `gemini-3.6-flash`, and `gemini-3.7-flash` IDs to `gemini-3.8-flash`,
+  `gemini-3.1-pro` and `gemini-3.1-pro-preview` to `gemini-4-carbon`,
   and `gemini-3.1-flash-image` to `gemini-nano-banana-2.1`. Gemini 3.8
-  Flash and the Gemini 4 models have a 65,536-token synchronous output
-  limit in Cusco. In Agent mode, built-in Gemini chat models can use Google
+  Flash, Gemini Helium, and the Gemini 4 models have a 65,536-token synchronous
+  output limit in Cusco. In Agent mode, built-in Gemini chat models can use Google
   Search and URL Context. Cusco shows provider tool activity and cited sources
   and preserves Gemini's server-tool context between turns. URL Context accepts
   up to 20 complete, publicly
@@ -203,10 +200,8 @@ models that use its OpenAI-compatible image generation endpoint.
 | Anthropic | `claude-haiku-4-5` | Fastest Claude model with near-frontier intelligence. Context 200K. | `Off`, `Auto`, `Low`, `Medium`, `High` |
 | Google Gemini | `gemini-4-carbon`, `gemini-4-argon` | Gemini 4 models for complex reasoning. | `Low`, `Medium`, `High` |
 | Google Gemini | `gemini-4-neon`, `gemini-4-hydrogen` | Gemini 4 models for coding and agent workflows. | `Low`, `Medium`, `High`, `X-High` |
+| Google Gemini | `gemini-helium` | Fast, efficient Gemini model for high-volume workloads, coding, agents, and everyday tasks. | `Minimal`, `Low`, `Medium`, `High`, `X-High` |
 | Google Gemini | `gemini-3.8-flash` | Flash model for software engineering, agents, and enterprise workflows. | `Low`, `Medium`, `High` |
-| Google Gemini | `gemini-3.6-flash` | Stable Gemini model balancing speed and intelligence for agentic and multimodal tasks. | `Minimal`, `Auto`, `Low`, `Medium`, `High` |
-| Google Gemini | `gemini-3.5-flash-lite` | Low-latency, cost-effective multimodal model for high-throughput agentic workflows and document parsing. | `Minimal`, `Auto`, `Low`, `Medium`, `High` |
-| Google Gemini | `gemini-3.1-pro-preview` | Advanced intelligence and agentic coding model. | `Auto`, `Low`, `Medium`, `High` |
 | Kimi | `kimi-k3.1-pro` | Kimi flagship model for coding, 3D creation, financial research, reasoning, and visual understanding. Context 1M. | `Low`, `High`, `Max` |
 | Kimi | `kimi-k3.1-pro-highspeed` | Higher-throughput variant of Kimi K3.1 Pro. | `Low`, `High`, `Max` |
 | Kimi | `kimi-k3` | Kimi flagship model for long-horizon coding, knowledge work, reasoning, and visual understanding. Context 1M. | `Max` |
@@ -235,9 +230,8 @@ models that use its OpenAI-compatible image generation endpoint.
 - Kimi pricing and context windows: https://platform.kimi.ai/docs/pricing/chat
 - Kimi K3 quickstart: https://platform.kimi.ai/docs/guide/kimi-k3-quickstart
 - Gemini model catalog: https://aistudio.google.com/docs/models
+- Gemini Helium model: https://aistudio.google.com/docs/models/gemini-helium
 - Gemini model deprecations: https://aistudio.google.com/docs/deprecations
-- Gemini 3.6 Flash model: https://ai.google.dev/gemini-api/docs/models/gemini-3.6-flash
-- Gemini 3.5 Flash-Lite model: https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite
 - Gemini latest model guide: https://ai.google.dev/gemini-api/docs/latest-model
 - Gemini thinking guide: https://ai.google.dev/gemini-api/docs/thinking
 - Gemini URL Context: https://ai.google.dev/gemini-api/docs/generate-content/url-context

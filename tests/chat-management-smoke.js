@@ -226,8 +226,8 @@ if (deepSeekProvider.defaultModelId !== 'deepseek-v4-pro'
 
 const geminiProvider = providers.getProvider('gemini');
 
-if (geminiProvider.defaultModelId !== 'gemini-3.8-flash'
-    || geminiProvider.models.map((model) => model.id).join(',') !== 'gemini-4-carbon,gemini-4-neon,gemini-4-hydrogen,gemini-4-argon,gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite,gemini-3.1-pro-preview') {
+if (geminiProvider.defaultModelId !== 'gemini-4-neon'
+    || geminiProvider.models.map((model) => model.id).join(',') !== 'gemini-4-carbon,gemini-4-neon,gemini-helium,gemini-4-hydrogen,gemini-4-argon,gemini-3.8-flash') {
     throw new Error('Gemini chat models were not configured');
 }
 

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "revision": 7,
-  "publishedAt": "2026-12-25T03:01:05Z",
+  "revision": 8,
+  "publishedAt": "2026-12-25T03:58:02Z",
   "minAppVersion": "0.5.46",
   "requiredRuntimeFeatures": [
     "model-catalog-v1"
@@ -628,12 +628,15 @@
     },
     {
       "id": "gemini",
-      "defaultModelId": "gemini-3.8-flash",
+      "defaultModelId": "gemini-4-neon",
       "defaultImageModelId": "gemini-nano-banana-2.1",
       "aliases": {
         "gemini-3.5-flash": "gemini-3.8-flash",
-        "gemini-3.1-pro": "gemini-3.1-pro-preview",
-        "gemini-3.7-flash": "gemini-3.8-flash"
+        "gemini-3.5-flash-lite": "gemini-3.8-flash",
+        "gemini-3.6-flash": "gemini-3.8-flash",
+        "gemini-3.7-flash": "gemini-3.8-flash",
+        "gemini-3.1-pro": "gemini-4-carbon",
+        "gemini-3.1-pro-preview": "gemini-4-carbon"
       },
       "discovery": {
         "chat": "curated",
@@ -765,6 +768,35 @@
           "verifiedAt": "2026-11-19"
         },
         {
+          "id": "gemini-helium",
+          "name": "Gemini Helium",
+          "description": "Fast, efficient Gemini model for high-volume workloads, coding, agents, and everyday tasks.",
+          "contextWindowTokens": 1048576,
+          "maxOutputTokens": 65536,
+          "supportsImageAttachments": true,
+          "supportsStreaming": true,
+          "supportsFunctionCalling": true,
+          "thinking": {
+            "api": "gemini-thinking-level",
+            "levels": [
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "defaultLevel": "high",
+            "alwaysOn": true,
+            "includeThoughts": true
+          },
+          "notes": "The output limit shown applies to synchronous requests.",
+          "sources": [
+            "https://aistudio.google.com/docs/models/gemini-helium",
+            "https://aistudio.google.com/docs/thinking"
+          ],
+          "verifiedAt": "2026-12-25"
+        },
+        {
           "id": "gemini-4-hydrogen",
           "name": "Gemini 4 Hydrogen",
           "description": "Efficient Gemini 4 model for everyday coding and agent workflows.",
@@ -844,56 +876,6 @@
             "https://aistudio.google.com/docs/thinking"
           ],
           "verifiedAt": "2026-11-19"
-        },
-        {
-          "id": "gemini-3.6-flash",
-          "name": "Gemini 3.6 Flash",
-          "description": "Stable Gemini model balancing speed and intelligence for agentic and multimodal tasks.",
-          "contextWindowTokens": 1048576,
-          "thinking": {
-            "api": "gemini-thinking-level",
-            "levels": [
-              "minimal",
-              "auto",
-              "low",
-              "medium",
-              "high"
-            ],
-            "includeThoughts": true
-          }
-        },
-        {
-          "id": "gemini-3.5-flash-lite",
-          "name": "Gemini 3.5 Flash-Lite",
-          "description": "Low-latency, cost-effective multimodal model for high-throughput agentic workflows and document parsing.",
-          "contextWindowTokens": 1048576,
-          "thinking": {
-            "api": "gemini-thinking-level",
-            "levels": [
-              "minimal",
-              "auto",
-              "low",
-              "medium",
-              "high"
-            ],
-            "includeThoughts": true
-          }
-        },
-        {
-          "id": "gemini-3.1-pro-preview",
-          "name": "Gemini 3.1 Pro Preview",
-          "description": "Advanced intelligence and agentic coding model.",
-          "contextWindowTokens": 1048576,
-          "thinking": {
-            "api": "gemini-thinking-level",
-            "levels": [
-              "auto",
-              "low",
-              "medium",
-              "high"
-            ],
-            "includeThoughts": true
-          }
         }
       ],
       "imageModels": [

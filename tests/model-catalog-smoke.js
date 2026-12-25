@@ -42,7 +42,7 @@ function service(fetch, storage = new MemoryStorage()) {
 function ok(data, etag = '"updated-catalog"') { return { status: 200, text: JSON.stringify(data), headers: { etag } }; }
 
 equal(BUNDLED_CATALOG.data.providers.length, 7, 'Provider count changed');
-equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.models.length, 0), 44, 'Chat model count changed');
+equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.models.length, 0), 42, 'Chat model count changed');
 equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.imageModels.length, 0), 10, 'Image model count changed');
 equal(BUNDLED_CATALOG.getModel('kimi', 'kimi-k3').thinking.maxOutputTokensParameter,
     'max_completion_tokens', 'Kimi output token parameter was lost');
@@ -98,6 +98,16 @@ for (const [providerId, key, oldId, newId] of [
     original[key] = newId;
     original[modelsKey] = original[modelsKey].filter(model => model.id !== oldId);
 }
+const geminiBaseline = baseline.find(item => item.id === 'gemini');
+geminiBaseline.defaultModelId = 'gemini-4-neon';
+for (const [retiredId, targetId] of [
+    ['gemini-3.6-flash', 'gemini-3.8-flash'],
+    ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
+    ['gemini-3.1-pro-preview', 'gemini-4-carbon'],
+]) {
+    equal(BUNDLED_CATALOG.normalizeId('gemini', retiredId, false), targetId, 'Retired Gemini alias changed');
+    geminiBaseline.models = geminiBaseline.models.filter(model => model.id !== retiredId);
+}
 baseline.find(item => item.id === 'kimi').defaultModelId = 'kimi-k3.1-pro';
 for (const oldProvider of baseline) {
     const current = defaults.getProvider(oldProvider.id);
@@ -135,6 +145,15 @@ equal(defaults.getDefaultThinkingLevel('kimi', 'kimi-k3.1-pro'), 'max',
     'Kimi K3.1 Pro did not default to Max reasoning');
 assert(!defaults.getThinkingLevels('kimi', 'kimi-k3.1-pro').includes('off'),
     'Kimi K3.1 Pro allowed thinking to be disabled');
+
+const geminiHelium = defaults.resolve('gemini', 'gemini-helium');
+equal(geminiHelium.model.id, 'gemini-helium', 'Gemini Helium resolved to another model');
+equal(geminiHelium.model.contextWindowTokens, 1048576, 'Gemini Helium context window mismatch');
+equal(geminiHelium.model.maxOutputTokens, 65536, 'Gemini Helium max output tokens mismatch');
+equal(defaults.getThinkingLevels('gemini', 'gemini-helium'), ['minimal', 'low', 'medium', 'high', 'xhigh'],
+    'Gemini Helium thinking levels mismatch');
+equal(defaults.getDefaultThinkingLevel('gemini', 'gemini-helium'), 'high',
+    'Gemini Helium default thinking level mismatch');
 
 let calls = 0;
 const storage = new MemoryStorage();
