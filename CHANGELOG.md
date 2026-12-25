@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- Improve startup, streaming Markdown rendering, animation, chat search, history saving, sidebar formatting, and Usage aggregation performance by eliminating O(N²) hot paths, coalescing Pango layout passes, caching Bloom/date/catalog lookups, and lazy-loading MathJax, Usage, Plugins, Settings, and the Image Editor.
+- Move the Kimi default model to Kimi K3.1 Pro (`kimi-k3.1-pro`).
+- Improve Usage card provider-icon physics with rounded-square colliders, realistic gravity and bounce, non-overlapping drops, and true equilibrium settling so icons no longer freeze mid-tip.
+
 ## [0.5.57] - 2026-12-16
 
 ### Added

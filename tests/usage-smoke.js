@@ -15,6 +15,7 @@ import {
 } from '../src/chat/usageChart.js';
 import { customProviderIconSpec } from '../src/providers/providerIconAvatar.js';
 import {
+    ICON_CORNER_RADIUS_RATIO,
     arrangeProviderIconBodies,
     createProviderIconBodies,
     providerIdsForUsageBreakdown,
@@ -380,9 +381,11 @@ if (fallingBodies[0].y <= initialY) {
 
 const paintedBounds = (body) => {
     const halfSize = body.size / 2;
-    const halfExtent = halfSize * (
+    const radius = Math.min(body.size * ICON_CORNER_RADIUS_RATIO, halfSize * 0.5);
+    const innerHalf = halfSize - radius;
+    const halfExtent = innerHalf * (
         Math.abs(Math.cos(body.angle)) + Math.abs(Math.sin(body.angle))
-    );
+    ) + radius;
     const centerX = body.x + halfSize;
     const centerY = body.y + halfSize;
 
@@ -394,35 +397,90 @@ const paintedBounds = (body) => {
     };
 };
 
-const projectedBodyRange = (body, axis) => {
+const innerSquareVertices = (body) => {
     const halfSize = body.size / 2;
+    const radius = Math.min(body.size * ICON_CORNER_RADIUS_RATIO, halfSize * 0.5);
+    const innerHalf = halfSize - radius;
     const centerX = body.x + halfSize;
     const centerY = body.y + halfSize;
-    const localX = { x: Math.cos(body.angle), y: Math.sin(body.angle) };
-    const localY = { x: -localX.y, y: localX.x };
-    const center = centerX * axis.x + centerY * axis.y;
-    const radius = halfSize * (
-        Math.abs(localX.x * axis.x + localX.y * axis.y)
-        + Math.abs(localY.x * axis.x + localY.y * axis.y)
-    );
+    const cos = Math.cos(body.angle);
+    const sin = Math.sin(body.angle);
 
-    return { minimum: center - radius, maximum: center + radius };
+    return [
+        [-innerHalf, -innerHalf],
+        [innerHalf, -innerHalf],
+        [innerHalf, innerHalf],
+        [-innerHalf, innerHalf],
+    ].map(([lx, ly]) => ({
+        x: centerX + lx * cos - ly * sin,
+        y: centerY + lx * sin + ly * cos,
+    }));
+};
+
+const pointToSegmentDistanceSquared = (point, start, end) => {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const lengthSquared = dx * dx + dy * dy;
+    const t = lengthSquared > 0
+        ? Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared))
+        : 0;
+    const projX = start.x + t * dx;
+    const projY = start.y + t * dy;
+
+    return (point.x - projX) ** 2 + (point.y - projY) ** 2;
+};
+
+const pointInConvexQuad = (point, vertices) => {
+    let sign = 0;
+
+    for (let index = 0; index < vertices.length; index += 1) {
+        const a = vertices[index];
+        const b = vertices[(index + 1) % vertices.length];
+        const cross = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+
+        if (Math.abs(cross) < 1e-9)
+            continue;
+        const currentSign = cross > 0 ? 1 : -1;
+        if (sign === 0)
+            sign = currentSign;
+        else if (sign !== currentSign)
+            return false;
+    }
+
+    return true;
 };
 
 const providerBodiesOverlap = (left, right) => {
-    const axes = [left.angle, right.angle].flatMap((angle) => [
-        { x: Math.cos(angle), y: Math.sin(angle) },
-        { x: -Math.sin(angle), y: Math.cos(angle) },
-    ]);
+    const leftVerts = innerSquareVertices(left);
+    const rightVerts = innerSquareVertices(right);
+    const leftRadius = Math.min(left.size * ICON_CORNER_RADIUS_RATIO, left.size * 0.25);
+    const rightRadius = Math.min(right.size * ICON_CORNER_RADIUS_RATIO, right.size * 0.25);
+    const minDistance = leftRadius + rightRadius - 0.5;
 
-    return axes.every((axis) => {
-        const leftRange = projectedBodyRange(left, axis);
-        const rightRange = projectedBodyRange(right, axis);
-        const overlap = Math.min(leftRange.maximum, rightRange.maximum)
-            - Math.max(leftRange.minimum, rightRange.minimum);
+    if (leftVerts.some((point) => pointInConvexQuad(point, rightVerts))
+        || rightVerts.some((point) => pointInConvexQuad(point, leftVerts))) {
+        return true;
+    }
 
-        return overlap > 0.5;
-    });
+    let minDistSq = Infinity;
+    for (const point of leftVerts) {
+        for (let i = 0; i < 4; i += 1) {
+            minDistSq = Math.min(
+                minDistSq,
+                pointToSegmentDistanceSquared(point, rightVerts[i], rightVerts[(i + 1) % 4]),
+            );
+        }
+    }
+    for (const point of rightVerts) {
+        for (let i = 0; i < 4; i += 1) {
+            minDistSq = Math.min(
+                minDistSq,
+                pointToSegmentDistanceSquared(point, leftVerts[i], leftVerts[(i + 1) % 4]),
+            );
+        }
+    }
+
+    return minDistSq < minDistance * minDistance;
 };
 
 arrangeProviderIconBodies(fallingBodies, 220, 250);
@@ -472,6 +530,18 @@ const animatedProviderIds = [
 
 for (const cardWidth of [456, 320, 220, 130]) {
     const animatedBodies = createProviderIconBodies(animatedProviderIds, cardWidth);
+    for (let leftIndex = 0; leftIndex < animatedBodies.length; leftIndex += 1) {
+        for (let rightIndex = leftIndex + 1; rightIndex < animatedBodies.length; rightIndex += 1) {
+            if (providerBodiesOverlap(animatedBodies[leftIndex], animatedBodies[rightIndex])) {
+                throw new Error(
+                    `Spawned provider icons should not overlap at ${cardWidth}px: ${
+                        JSON.stringify([animatedBodies[leftIndex], animatedBodies[rightIndex]])
+                    }`,
+                );
+            }
+        }
+    }
+
     const enteredBodies = new Set();
     let animatedBodiesMoving = true;
     for (let frame = 0; frame < 8 * 120 && animatedBodiesMoving; frame += 1) {
@@ -496,9 +566,9 @@ for (const cardWidth of [456, 320, 220, 130]) {
                     }`,
                 );
             }
-            if (Math.abs(body.vx) > 90.5 || body.vy < -48.5) {
+            if (Math.abs(body.vx) > 650 || body.vy < -350) {
                 throw new Error(
-                    `Provider icon retained too much rebound energy: ${JSON.stringify(body)}`,
+                    `Provider icon retained unrealistic rebound energy: ${JSON.stringify(body)}`,
                 );
             }
         }
@@ -601,6 +671,25 @@ for (let step = 0; step < 20; step += 1)
     stepProviderIconBodies(collisionBodies, 220, 250, 1 / 120);
 if (collisionBodies[0].vx >= 0 || collisionBodies[1].vx <= 0) {
     throw new Error(`Provider icons should bounce off each other: ${JSON.stringify(collisionBodies)}`);
+}
+
+// Regression: tilted icon landing off-center on another icon must tip/roll off instead of freezing mid-tip
+const twoIconPair = createProviderIconBodies(['gemini', 'deepseek'], 300);
+let twoIconMoving = true;
+for (let frame = 0; frame < 8 * 120 && twoIconMoving; frame += 1)
+    twoIconMoving = stepProviderIconBodies(twoIconPair, 300, 294, 1 / 120);
+if (twoIconMoving) {
+    throw new Error(`Two-icon drop should settle cleanly: ${JSON.stringify(twoIconPair)}`);
+}
+for (const body of twoIconPair) {
+    const bounds = paintedBounds(body);
+    if (Math.abs(bounds.bottom - 290) > 1 || Math.abs(Math.sin(2 * body.angle)) > 0.05) {
+        throw new Error(
+            `Two-icon drop should finish flat on the floor rather than frozen mid-tip: ${
+                JSON.stringify(twoIconPair)
+            }`,
+        );
+    }
 }
 
 print('Cusco usage smoke passed');

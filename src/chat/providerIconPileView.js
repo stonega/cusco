@@ -16,7 +16,7 @@ import {
 } from '../providers/providerIconAvatar.js';
 import { getProviderIconPath } from '../providers/icons.js';
 
-const ICON_TEXTURE_SIZE = 64;
+const ICON_TEXTURE_SIZE = 128;
 const MAX_ANIMATION_SECONDS = 8;
 
 export function createProviderIconPileView(providerConfigStore) {
@@ -96,29 +96,8 @@ export function createProviderIconPileView(providerConfigStore) {
         }
     });
 
-    layer.connect('resize', (widget, width, height) => {
-        if (tickId || bodies.length === 0 || width < 1 || height < 1)
-            return;
-
-        arrangeProviderIconBodies(bodies, width, height);
-        widget.queue_draw();
-    });
-
-    const setBreakdown = (breakdown) => {
+    const startSimulationTick = () => {
         stop();
-        bodies = [];
-        activeIcons.clear();
-
-        for (const providerId of providerIdsForUsageBreakdown(breakdown)) {
-            const icon = iconForProvider(providerId);
-
-            if (icon)
-                activeIcons.set(providerId, icon);
-        }
-
-        layer.queue_draw();
-        if (activeIcons.size === 0)
-            return;
 
         let lastFrameTime = 0;
         let animationElapsed = 0;
@@ -174,6 +153,38 @@ export function createProviderIconPileView(providerConfigStore) {
             tickId = 0;
             return GLib.SOURCE_REMOVE;
         });
+    };
+
+    layer.connect('resize', (widget, width, height) => {
+        if (tickId || bodies.length === 0 || width < 1 || height < 1)
+            return;
+
+        if (!Adw.get_enable_animations(widget)) {
+            arrangeProviderIconBodies(bodies, width, height);
+            widget.queue_draw();
+            return;
+        }
+
+        startSimulationTick();
+    });
+
+    const setBreakdown = (breakdown) => {
+        stop();
+        bodies = [];
+        activeIcons.clear();
+
+        for (const providerId of providerIdsForUsageBreakdown(breakdown)) {
+            const icon = iconForProvider(providerId);
+
+            if (icon)
+                activeIcons.set(providerId, icon);
+        }
+
+        layer.queue_draw();
+        if (activeIcons.size === 0)
+            return;
+
+        startSimulationTick();
     };
 
     return { widget: layer, setBreakdown, stop };

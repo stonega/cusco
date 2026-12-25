@@ -2,18 +2,49 @@ import Matter from './matter.js';
 
 const DEFAULT_MAX_PROVIDER_ICONS = 8;
 const ICON_FLOOR_INSET = 4;
+const ICON_WALL_INSET = 4;
+const ICON_WALL_INSET_MIN_WIDTH = 48;
+export const ICON_CORNER_RADIUS_RATIO = 0.24;
+const CORNER_SEGMENTS = 6; // Even: places a vertex at 45° so rounded tiles never balance on a 45° bevel
 const MATTER_BASE_STEP_SECONDS = 1 / 120;
 const MATTER_BASE_STEP_MILLISECONDS = MATTER_BASE_STEP_SECONDS * 1000;
+const STEP_EPSILON_SECONDS = 1e-9;
 const MAX_ELAPSED_SECONDS = 0.25;
 const MAX_ARRANGE_STEPS = 8 * 120;
 const BOUNDARY_THICKNESS = 256;
-const WALL_TOP = -1024;
+const WALL_TOP = -2048;
 const MATTER_VELOCITY_SCALE = 60;
-const MAX_HORIZONTAL_SPEED = 90 / MATTER_VELOCITY_SCALE;
-const MAX_UPWARD_SPEED = 48 / MATTER_VELOCITY_SCALE;
-const DROP_LANES = [0.28, 0.28, 0.28, 0.48, 0.68, 0.35, 0.58, 0.43];
+const GRAVITY_Y = 1.45;
+const GRAVITY_SCALE = 0.001;
+const ICON_DENSITY = 0.001;
+const ICON_FRICTION = 0.45;
+const ICON_FRICTION_STATIC = 0.75;
+const ICON_FRICTION_AIR = 0.005;
+const ICON_RESTITUTION = 0.18;
+const FLOOR_FRICTION = 0.55;
+const FLOOR_FRICTION_STATIC = 0.85;
+const FLOOR_RESTITUTION = 0.16;
+const WALL_FRICTION = 0.35;
+const WALL_FRICTION_STATIC = 0.5;
+const WALL_RESTITUTION = 0.18;
+const CONTACT_SLOP = 0.03;
+const CONTACT_ANGULAR_DAMPING_RATE = 4.0;
+const CONTACT_LINEAR_DAMPING_RATE = 1.5;
+const CONTACT_ANGULAR_DECAY = Math.exp(-CONTACT_ANGULAR_DAMPING_RATE * MATTER_BASE_STEP_SECONDS);
+const CONTACT_LINEAR_DECAY = Math.exp(-CONTACT_LINEAR_DAMPING_RATE * MATTER_BASE_STEP_SECONDS);
+const SLEEP_MAX_LINEAR_SPEED = 14;
+const SLEEP_MAX_ANGULAR_SPEED = 0.35;
+const SLEEP_POSITION_DRIFT = 0.35;
+const SLEEP_ANGLE_DRIFT = 0.012;
+const SLEEP_SETTLE_SECONDS = 0.24;
+const WAKE_LINEAR_SPEED = 5;
+const WAKE_ANGULAR_SPEED = 0.18;
+const MAX_SAFETY_SPEED = 2400 / MATTER_VELOCITY_SCALE;
+const RESTING_VELOCITY_THRESHOLD = 0.9;
+const DROP_LANES = [0.28, 0.32, 0.24, 0.36, 0.26, 0.34, 0.22, 0.30];
 
-const { Bodies, Body, Composite, Engine, Sleeping } = Matter;
+const { Bodies, Body, Composite, Engine, Resolver, Sleeping } = Matter;
+Resolver._restingThresh = RESTING_VELOCITY_THRESHOLD;
 const simulations = new WeakMap();
 
 function clamp(value, minimum, maximum) {
@@ -42,17 +73,54 @@ function cardDimensions(width, height) {
     };
 }
 
+function wallInsetForWidth(width) {
+    return width > ICON_WALL_INSET_MIN_WIDTH ? ICON_WALL_INSET : 0;
+}
+
+function roundedSquareVertices(size) {
+    const half = size / 2;
+    const radius = Math.min(size * ICON_CORNER_RADIUS_RATIO, half * 0.5);
+    const inner = half - radius;
+    const corners = [
+        { cx: inner, cy: inner, start: 0 },
+        { cx: -inner, cy: inner, start: Math.PI / 2 },
+        { cx: -inner, cy: -inner, start: Math.PI },
+        { cx: inner, cy: -inner, start: (3 * Math.PI) / 2 },
+    ];
+    const vertices = [];
+
+    for (const { cx, cy, start } of corners) {
+        for (let step = 0; step <= CORNER_SEGMENTS; step += 1) {
+            const theta = start + (step / CORNER_SEGMENTS) * (Math.PI / 2);
+            vertices.push({
+                x: cx + Math.cos(theta) * radius,
+                y: cy + Math.sin(theta) * radius,
+            });
+        }
+    }
+
+    return vertices;
+}
+
+function resetRestState(physicsBody) {
+    physicsBody.plugin.cuscoRestAnchor = null;
+    physicsBody.plugin.cuscoRestSeconds = 0;
+    physicsBody.plugin.cuscoSupportedBy = null;
+}
+
+function wakeBody(physicsBody) {
+    if (physicsBody.isSleeping)
+        Sleeping.set(physicsBody, false);
+
+    resetRestState(physicsBody);
+}
+
 function createBoundaries(width, height) {
+    const wallInset = wallInsetForWidth(width);
     const floorTop = height - ICON_FLOOR_INSET;
     const wallBottom = height + BOUNDARY_THICKNESS;
     const wallHeight = wallBottom - WALL_TOP;
     const wallCenterY = WALL_TOP + wallHeight / 2;
-    const boundaryOptions = {
-        isStatic: true,
-        friction: 0.68,
-        frictionStatic: 1,
-        restitution: 0.05,
-    };
 
     return [
         Bodies.rectangle(
@@ -60,41 +128,61 @@ function createBoundaries(width, height) {
             floorTop + BOUNDARY_THICKNESS / 2,
             width + BOUNDARY_THICKNESS * 2,
             BOUNDARY_THICKNESS,
-            { ...boundaryOptions, label: 'provider-icon-floor' },
+            {
+                isStatic: true,
+                friction: FLOOR_FRICTION,
+                frictionStatic: FLOOR_FRICTION_STATIC,
+                restitution: FLOOR_RESTITUTION,
+                slop: CONTACT_SLOP,
+                label: 'provider-icon-floor',
+            },
         ),
         Bodies.rectangle(
-            -BOUNDARY_THICKNESS / 2,
+            wallInset - BOUNDARY_THICKNESS / 2,
             wallCenterY,
             BOUNDARY_THICKNESS,
             wallHeight,
-            { ...boundaryOptions, label: 'provider-icon-left-wall' },
+            {
+                isStatic: true,
+                friction: WALL_FRICTION,
+                frictionStatic: WALL_FRICTION_STATIC,
+                restitution: WALL_RESTITUTION,
+                slop: CONTACT_SLOP,
+                label: 'provider-icon-left-wall',
+            },
         ),
         Bodies.rectangle(
-            width + BOUNDARY_THICKNESS / 2,
+            width - wallInset + BOUNDARY_THICKNESS / 2,
             wallCenterY,
             BOUNDARY_THICKNESS,
             wallHeight,
-            { ...boundaryOptions, label: 'provider-icon-right-wall' },
+            {
+                isStatic: true,
+                friction: WALL_FRICTION,
+                frictionStatic: WALL_FRICTION_STATIC,
+                restitution: WALL_RESTITUTION,
+                slop: CONTACT_SLOP,
+                label: 'provider-icon-right-wall',
+            },
         ),
     ];
 }
 
 function createMatterBody(viewBody) {
-    const physicsBody = Bodies.rectangle(
-        viewBody.x + viewBody.size / 2,
-        viewBody.y + viewBody.size / 2,
-        viewBody.size,
-        viewBody.size,
-        {
-            label: `provider-icon:${viewBody.providerId}`,
-            density: 0.001,
-            friction: 0.68,
-            frictionAir: 0.035,
-            frictionStatic: 1.2,
-            restitution: 0.05,
-            sleepThreshold: 45,
+    const physicsBody = Body.create({
+        position: {
+            x: viewBody.x + viewBody.size / 2,
+            y: viewBody.y + viewBody.size / 2,
         },
-    );
+        vertices: roundedSquareVertices(viewBody.size),
+        label: `provider-icon:${viewBody.providerId}`,
+        density: ICON_DENSITY,
+        friction: ICON_FRICTION,
+        frictionAir: ICON_FRICTION_AIR,
+        frictionStatic: ICON_FRICTION_STATIC,
+        restitution: ICON_RESTITUTION,
+        slop: CONTACT_SLOP,
+    });
 
     Body.setAngle(physicsBody, Number(viewBody.angle) || 0);
     Body.setVelocity(physicsBody, {
@@ -106,20 +194,21 @@ function createMatterBody(viewBody) {
         (Number(viewBody.angularVelocity) || 0) / MATTER_VELOCITY_SCALE,
     );
     physicsBody.plugin.cuscoEnteredCard = physicsBody.bounds.min.y >= 0;
+    resetRestState(physicsBody);
 
     return physicsBody;
 }
 
 function createSimulation(viewBodies, width, height) {
     const engine = Engine.create({
-        enableSleeping: true,
-        positionIterations: 10,
-        velocityIterations: 8,
+        enableSleeping: false,
+        positionIterations: 12,
+        velocityIterations: 10,
         constraintIterations: 4,
     });
     engine.gravity.x = 0;
-    engine.gravity.y = 1;
-    engine.gravity.scale = 0.001;
+    engine.gravity.y = GRAVITY_Y;
+    engine.gravity.scale = GRAVITY_SCALE;
 
     const physicsBodies = viewBodies.map(createMatterBody);
     const boundaries = createBoundaries(width, height);
@@ -132,6 +221,7 @@ function createSimulation(viewBodies, width, height) {
         boundaries,
         width,
         height,
+        accumulatorSeconds: 0,
     };
 }
 
@@ -141,15 +231,19 @@ function simulationMatchesBodies(simulation, viewBodies) {
 }
 
 function constrainBodyAfterResize(physicsBody, width, height) {
+    const wallInset = wallInsetForWidth(width);
+    const leftBound = wallInset;
+    const rightBound = width - wallInset;
+    const availableWidth = rightBound - leftBound;
     const bodyWidth = physicsBody.bounds.max.x - physicsBody.bounds.min.x;
     let translationX = 0;
 
-    if (bodyWidth > width)
+    if (bodyWidth > availableWidth)
         translationX = width / 2 - physicsBody.position.x;
-    else if (physicsBody.bounds.min.x < 0)
-        translationX = -physicsBody.bounds.min.x;
-    else if (physicsBody.bounds.max.x > width)
-        translationX = width - physicsBody.bounds.max.x;
+    else if (physicsBody.bounds.min.x < leftBound)
+        translationX = leftBound - physicsBody.bounds.min.x;
+    else if (physicsBody.bounds.max.x > rightBound)
+        translationX = rightBound - physicsBody.bounds.max.x;
 
     const floorTop = height - ICON_FLOOR_INSET;
     const translationY = physicsBody.bounds.max.y > floorTop
@@ -159,7 +253,7 @@ function constrainBodyAfterResize(physicsBody, width, height) {
     if (translationX !== 0 || translationY !== 0)
         Body.translate(physicsBody, { x: translationX, y: translationY });
 
-    Sleeping.set(physicsBody, false);
+    wakeBody(physicsBody);
 }
 
 function resizeSimulation(simulation, width, height) {
@@ -173,6 +267,7 @@ function resizeSimulation(simulation, width, height) {
 
     simulation.width = width;
     simulation.height = height;
+    simulation.accumulatorSeconds = 0;
 }
 
 function simulationFor(viewBodies, width, height) {
@@ -206,20 +301,28 @@ function syncViewBodies(simulation) {
 }
 
 function containSimulationBodies(simulation) {
+    const wallInset = wallInsetForWidth(simulation.width);
+    const leftBound = wallInset;
+    const rightBound = simulation.width - wallInset;
+    const availableWidth = rightBound - leftBound;
+
     for (const physicsBody of simulation.physicsBodies) {
         if (physicsBody.bounds.min.y >= 0)
             physicsBody.plugin.cuscoEnteredCard = true;
+
+        if (physicsBody.isSleeping)
+            continue;
 
         const bodyWidth = physicsBody.bounds.max.x - physicsBody.bounds.min.x;
         let translationX = 0;
         let translationY = 0;
 
-        if (bodyWidth > simulation.width)
+        if (bodyWidth > availableWidth)
             translationX = simulation.width / 2 - physicsBody.position.x;
-        else if (physicsBody.bounds.min.x < 0)
-            translationX = -physicsBody.bounds.min.x;
-        else if (physicsBody.bounds.max.x > simulation.width)
-            translationX = simulation.width - physicsBody.bounds.max.x;
+        else if (physicsBody.bounds.min.x < leftBound)
+            translationX = leftBound - physicsBody.bounds.min.x;
+        else if (physicsBody.bounds.max.x > rightBound)
+            translationX = rightBound - physicsBody.bounds.max.x;
 
         if (physicsBody.plugin.cuscoEnteredCard && physicsBody.bounds.min.y < 0)
             translationY = -physicsBody.bounds.min.y;
@@ -227,41 +330,173 @@ function containSimulationBodies(simulation) {
         if (translationX !== 0 || translationY !== 0)
             Body.translate(physicsBody, { x: translationX, y: translationY });
 
-        const velocity = {
-            x: clamp(
-                physicsBody.velocity.x,
-                -MAX_HORIZONTAL_SPEED,
-                MAX_HORIZONTAL_SPEED,
-            ),
-            y: Math.max(physicsBody.velocity.y, -MAX_UPWARD_SPEED),
-        };
+        let vx = clamp(physicsBody.velocity.x, -MAX_SAFETY_SPEED, MAX_SAFETY_SPEED);
+        let vy = clamp(physicsBody.velocity.y, -MAX_SAFETY_SPEED, MAX_SAFETY_SPEED);
 
-        if ((translationX < 0 && velocity.x > 0)
-            || (translationX > 0 && velocity.x < 0)) {
-            velocity.x = 0;
+        if ((translationX < 0 && vx > 0) || (translationX > 0 && vx < 0))
+            vx = -vx * WALL_RESTITUTION;
+        if (translationY > 0 && vy < 0)
+            vy = -vy * WALL_RESTITUTION;
+
+        if (vx !== physicsBody.velocity.x || vy !== physicsBody.velocity.y)
+            Body.setVelocity(physicsBody, { x: vx, y: vy });
+    }
+}
+
+function applyContactDynamicsAndEquilibrium(simulation) {
+    const contacting = new Set();
+    const neighbors = new Map();
+
+    for (const pair of simulation.engine.pairs.list) {
+        if (!pair.isActive)
+            continue;
+
+        const bodyA = pair.bodyA.parent;
+        const bodyB = pair.bodyB.parent;
+
+        if (!bodyA.isStatic)
+            contacting.add(bodyA);
+        if (!bodyB.isStatic)
+            contacting.add(bodyB);
+
+        if (!bodyA.isStatic && !bodyB.isStatic) {
+            if (!neighbors.has(bodyA))
+                neighbors.set(bodyA, []);
+            if (!neighbors.has(bodyB))
+                neighbors.set(bodyB, []);
+            neighbors.get(bodyA).push(bodyB);
+            neighbors.get(bodyB).push(bodyA);
         }
-        if (translationY > 0 && velocity.y < 0)
-            velocity.y = 0;
+    }
 
-        if (velocity.x !== physicsBody.velocity.x
-            || velocity.y !== physicsBody.velocity.y) {
-            Body.setVelocity(physicsBody, velocity);
+    // Wake sleeping bodies touched by a moving awake body and propagate through contact islands
+    const wakeQueue = [];
+    for (const [body, peers] of neighbors) {
+        if (!body.isSleeping)
+            continue;
+
+        for (const peer of peers) {
+            if (peer.isSleeping)
+                continue;
+
+            const peerSpeed = Math.hypot(peer.velocity.x, peer.velocity.y) * MATTER_VELOCITY_SCALE;
+            const peerAngular = Math.abs(peer.angularVelocity) * MATTER_VELOCITY_SCALE;
+            if (peerSpeed > WAKE_LINEAR_SPEED || peerAngular > WAKE_ANGULAR_SPEED) {
+                wakeQueue.push(body);
+                break;
+            }
+        }
+    }
+
+    // Wake any sleeping body if a body it was resting on is currently awake and moving
+    for (const physicsBody of simulation.physicsBodies) {
+        if (!physicsBody.isSleeping || !physicsBody.plugin.cuscoSupportedBy)
+            continue;
+
+        for (const support of physicsBody.plugin.cuscoSupportedBy) {
+            if (support.isSleeping)
+                continue;
+
+            const supportSpeed = Math.hypot(support.velocity.x, support.velocity.y) * MATTER_VELOCITY_SCALE;
+            const supportAngular = Math.abs(support.angularVelocity) * MATTER_VELOCITY_SCALE;
+            if (supportSpeed > WAKE_LINEAR_SPEED || supportAngular > WAKE_ANGULAR_SPEED) {
+                wakeQueue.push(physicsBody);
+                break;
+            }
+        }
+    }
+
+    while (wakeQueue.length > 0) {
+        const body = wakeQueue.pop();
+        if (!body.isSleeping)
+            continue;
+
+        wakeBody(body);
+        for (const peer of neighbors.get(body) ?? []) {
+            if (peer.isSleeping)
+                wakeQueue.push(peer);
+        }
+        for (const candidate of simulation.physicsBodies) {
+            if (candidate.isSleeping && candidate.plugin.cuscoSupportedBy?.has(body))
+                wakeQueue.push(candidate);
+        }
+    }
+
+    // Surface rolling resistance & contact hysteresis only while touching a surface
+    for (const physicsBody of contacting) {
+        if (physicsBody.isSleeping)
+            continue;
+
+        Body.setAngularVelocity(physicsBody, physicsBody.angularVelocity * CONTACT_ANGULAR_DECAY);
+        Body.setVelocity(physicsBody, {
+            x: physicsBody.velocity.x * CONTACT_LINEAR_DECAY,
+            y: physicsBody.velocity.y,
+        });
+    }
+
+    // Put bodies to rest only after sustained true static equilibrium (position + angle drift window)
+    for (const physicsBody of simulation.physicsBodies) {
+        if (physicsBody.isSleeping)
+            continue;
+
+        const speed = Math.hypot(physicsBody.velocity.x, physicsBody.velocity.y) * MATTER_VELOCITY_SCALE;
+        const angularSpeed = Math.abs(physicsBody.angularVelocity) * MATTER_VELOCITY_SCALE;
+
+        if (physicsBody.plugin.cuscoEnteredCard
+            && speed <= SLEEP_MAX_LINEAR_SPEED
+            && angularSpeed <= SLEEP_MAX_ANGULAR_SPEED) {
+            const anchor = physicsBody.plugin.cuscoRestAnchor;
+
+            if (!anchor) {
+                physicsBody.plugin.cuscoRestAnchor = {
+                    x: physicsBody.position.x,
+                    y: physicsBody.position.y,
+                    angle: physicsBody.angle,
+                };
+                physicsBody.plugin.cuscoRestSeconds = 0;
+            } else if (Math.hypot(physicsBody.position.x - anchor.x, physicsBody.position.y - anchor.y) > SLEEP_POSITION_DRIFT
+                || Math.abs(physicsBody.angle - anchor.angle) > SLEEP_ANGLE_DRIFT) {
+                physicsBody.plugin.cuscoRestAnchor = {
+                    x: physicsBody.position.x,
+                    y: physicsBody.position.y,
+                    angle: physicsBody.angle,
+                };
+                physicsBody.plugin.cuscoRestSeconds = 0;
+            } else {
+                physicsBody.plugin.cuscoRestSeconds += MATTER_BASE_STEP_SECONDS;
+                if (physicsBody.plugin.cuscoRestSeconds >= SLEEP_SETTLE_SECONDS) {
+                    const peers = neighbors.get(physicsBody);
+                    physicsBody.plugin.cuscoSupportedBy = peers?.length ? new Set(peers) : null;
+                    Sleeping.set(physicsBody, true);
+                }
+            }
+        } else {
+            resetRestState(physicsBody);
         }
     }
 }
 
 function advanceSimulation(simulation, elapsedSeconds) {
-    let remainingMilliseconds = clamp(
+    const clampedElapsed = clamp(
         Number(elapsedSeconds) || 0,
         0,
         MAX_ELAPSED_SECONDS,
-    ) * 1000;
+    );
+    simulation.accumulatorSeconds += clampedElapsed;
 
-    while (remainingMilliseconds > 0.01) {
-        const delta = Math.min(MATTER_BASE_STEP_MILLISECONDS, remainingMilliseconds);
-        Engine.update(simulation.engine, delta);
+    while (simulation.accumulatorSeconds + STEP_EPSILON_SECONDS >= MATTER_BASE_STEP_SECONDS) {
+        Engine.update(simulation.engine, MATTER_BASE_STEP_MILLISECONDS);
         containSimulationBodies(simulation);
-        remainingMilliseconds -= delta;
+        applyContactDynamicsAndEquilibrium(simulation);
+        simulation.accumulatorSeconds = Math.max(
+            0,
+            simulation.accumulatorSeconds - MATTER_BASE_STEP_SECONDS,
+        );
+
+        if (simulation.physicsBodies.every((body) => body.isSleeping)) {
+            simulation.accumulatorSeconds = 0;
+            break;
+        }
     }
 
     syncViewBodies(simulation);
@@ -273,8 +508,10 @@ function stopSimulation(simulation) {
         Body.setVelocity(physicsBody, { x: 0, y: 0 });
         Body.setAngularVelocity(physicsBody, 0);
         Sleeping.set(physicsBody, true);
+        resetRestState(physicsBody);
     }
 
+    simulation.accumulatorSeconds = 0;
     syncViewBodies(simulation);
 }
 
@@ -307,30 +544,49 @@ export function providerIdsForUsageBreakdown(
 
 export function createProviderIconBodies(providerIds, width) {
     const cardWidth = Math.max(1, Number(width) || 1);
+    const wallInset = wallInsetForWidth(cardWidth);
     const ids = Array.isArray(providerIds) ? providerIds : [];
+    const bodies = [];
 
-    return ids.map((providerId, index) => {
+    for (let index = 0; index < ids.length; index += 1) {
+        const providerId = ids[index];
         const sizeVariation = stableUnitValue(`${providerId}:${index}:size`);
         const requestedSize = 34 + Math.round(sizeVariation * 8);
-        const size = Math.min(requestedSize, cardWidth);
-        const maximumX = Math.max(0, cardWidth - size);
+        const size = Math.min(requestedSize, Math.max(1, cardWidth - wallInset * 2));
+        const minimumX = wallInset;
+        const maximumX = Math.max(minimumX, cardWidth - wallInset - size);
         const lane = DROP_LANES[index % DROP_LANES.length];
         const launchCenter = cardWidth * lane;
-        const launchOffset = (stableUnitValue(`${providerId}:${index}:x`) - 0.5) * 18;
+        const launchOffset = (stableUnitValue(`${providerId}:${index}:x`) - 0.5) * 14;
+        const x = clamp(launchCenter - size / 2 + launchOffset, minimumX, maximumX);
+
+        // Stagger drop heights and guarantee non-overlapping spawn clearance in shared lanes
+        let y = -size - 4 - index * 20;
+        for (const previous of bodies) {
+            const horizontalDistance = Math.abs(
+                (x + size / 2) - (previous.x + previous.size / 2),
+            );
+            const clearanceX = (size + previous.size) * 0.65 + 4;
+            if (horizontalDistance < clearanceX)
+                y = Math.min(y, previous.y - size - 12);
+        }
+
         const horizontalDirection = stableUnitValue(`${providerId}:${index}:vx`) - 0.5;
         const angleDirection = stableUnitValue(`${providerId}:${index}:angle`) - 0.5;
 
-        return {
+        bodies.push({
             providerId,
             size,
-            x: clamp(launchCenter - size / 2 + launchOffset, 0, maximumX),
-            y: -size - index * (size * 0.48 + 9),
-            vx: horizontalDirection * 24,
-            vy: 10 + stableUnitValue(`${providerId}:${index}:vy`) * 30,
-            angle: angleDirection * 0.72,
-            angularVelocity: angleDirection * 1.6,
-        };
-    });
+            x,
+            y,
+            vx: horizontalDirection * 16,
+            vy: 15 + stableUnitValue(`${providerId}:${index}:vy`) * 20,
+            angle: angleDirection * 0.45,
+            angularVelocity: angleDirection * 0.9,
+        });
+    }
+
+    return bodies;
 }
 
 export function stepProviderIconBodies(bodies, width, height, elapsedSeconds) {

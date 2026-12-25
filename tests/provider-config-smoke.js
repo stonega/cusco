@@ -842,8 +842,8 @@ const kimiProvider = defaultStore.getProvider('kimi');
 const kimiModelIds = kimiProvider.models.map((model) => model.id);
 const expectedKimiModelIds = ['kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed', 'kimi-k3', 'kimi-k2.7-code', 'kimi-k2.6'];
 
-if (defaultStore.getDefaultModel('kimi').id !== 'kimi-k3')
-    throw new Error('Kimi default model should be Kimi K3');
+if (defaultStore.getDefaultModel('kimi').id !== 'kimi-k3.1-pro')
+    throw new Error('Kimi default model should be Kimi K3.1 Pro');
 
 if (kimiModelIds.join(',') !== expectedKimiModelIds.join(','))
     throw new Error(`Kimi model list was not limited to supported models: ${kimiModelIds.join(', ')}`);
@@ -960,8 +960,8 @@ const staleKimiModelIds = staleKimiStore.getProvider('kimi').models.map((model) 
 if (staleKimiModelIds.some((modelId) => modelId === 'kimi-k2.5' || modelId.startsWith('moonshot-')))
     throw new Error('Unsupported Kimi model was loaded from persisted settings');
 
-if (staleKimiStore.getDefaultModel('kimi').id !== 'kimi-k3')
-    throw new Error('Stale Kimi default model should fall back to Kimi K3');
+if (staleKimiStore.getDefaultModel('kimi').id !== 'kimi-k3.1-pro')
+    throw new Error('Stale Kimi default model should fall back to Kimi K3.1 Pro');
 
 if (staleKimiStore.getThinkingLevels('kimi', 'kimi-k2.6').join(',') !== 'off,auto')
     throw new Error('Persisted Kimi models should be enriched with thinking support');

@@ -55,10 +55,10 @@ support keep the chat picker disabled.
 | Google Gemini | `gemini-3.8-flash` | `gemini-4-carbon`, `gemini-4-argon`, `gemini-3.8-flash` | `Low`, `Medium`, `High` |
 | Google Gemini | `gemini-3.8-flash` | `gemini-3.6-flash`, `gemini-3.5-flash-lite` | `Minimal`, `Auto`, `Low`, `Medium`, `High` |
 | Google Gemini | `gemini-3.8-flash` | `gemini-3.1-pro-preview` | `Auto`, `Low`, `Medium`, `High` |
-| Kimi | `kimi-k3` | `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed` | `Low`, `High`, `Max` |
-| Kimi | `kimi-k3` | `kimi-k3` | `Max` |
-| Kimi | `kimi-k3` | `kimi-k2.7-code` | `Auto` |
-| Kimi | `kimi-k3` | `kimi-k2.6` | `Off`, `Auto` |
+| Kimi | `kimi-k3.1-pro` | `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed` | `Low`, `High`, `Max` |
+| Kimi | `kimi-k3.1-pro` | `kimi-k3` | `Max` |
+| Kimi | `kimi-k3.1-pro` | `kimi-k2.7-code` | `Auto` |
+| Kimi | `kimi-k3.1-pro` | `kimi-k2.6` | `Off`, `Auto` |
 | DeepSeek | `deepseek-v4-pro` | `deepseek-v4-pro`, `deepseek-flash` | `Off`, `Low`, `High`, `Max` |
 | Grok | `grok-4.6` | `grok-4.7`, `grok-4.6` | `Low`, `Medium`, `High`, `X-High` |
 | Grok | `grok-4.6` | `grok-4.5` | `Low`, `Medium`, `High` |

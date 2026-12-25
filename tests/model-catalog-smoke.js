@@ -98,6 +98,7 @@ for (const [providerId, key, oldId, newId] of [
     original[key] = newId;
     original[modelsKey] = original[modelsKey].filter(model => model.id !== oldId);
 }
+baseline.find(item => item.id === 'kimi').defaultModelId = 'kimi-k3.1-pro';
 for (const oldProvider of baseline) {
     const current = defaults.getProvider(oldProvider.id);
     for (const [key, expected] of Object.entries(oldProvider)) {

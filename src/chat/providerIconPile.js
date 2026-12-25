@@ -11,6 +11,7 @@ const providerIconPile = await import(
     (installedPackage.query_exists(null) ? installedPackage : sourcePackage).get_uri()
 );
 
+export const ICON_CORNER_RADIUS_RATIO = providerIconPile.ICON_CORNER_RADIUS_RATIO;
 export const arrangeProviderIconBodies = providerIconPile.arrangeProviderIconBodies;
 export const createProviderIconBodies = providerIconPile.createProviderIconBodies;
 export const providerIdsForUsageBreakdown = providerIconPile.providerIdsForUsageBreakdown;

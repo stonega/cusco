@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "revision": 6,
-  "publishedAt": "2026-12-09T04:23:58Z",
+  "revision": 7,
+  "publishedAt": "2026-12-25T03:01:05Z",
   "minAppVersion": "0.5.46",
   "requiredRuntimeFeatures": [
     "model-catalog-v1"
@@ -968,7 +968,7 @@
     },
     {
       "id": "kimi",
-      "defaultModelId": "kimi-k3",
+      "defaultModelId": "kimi-k3.1-pro",
       "aliases": {},
       "discovery": {
         "chat": "curated",
@@ -1032,6 +1032,7 @@
         }
       },
       "sources": [
+        "https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart",
         "https://platform.moonshot.ai/docs/guide/kimi-k3-quickstart"
       ],
       "notes": "Migrated from the existing Cusco catalog and docs/user/provider-models.md. Unrecorded parameter support remains unknown; verify official documentation before changing it.",
