@@ -42,7 +42,7 @@ function service(fetch, storage = new MemoryStorage()) {
 function ok(data, etag = '"updated-catalog"') { return { status: 200, text: JSON.stringify(data), headers: { etag } }; }
 
 equal(BUNDLED_CATALOG.data.providers.length, 7, 'Provider count changed');
-equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.models.length, 0), 42, 'Chat model count changed');
+equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.models.length, 0), 43, 'Chat model count changed');
 equal(BUNDLED_CATALOG.data.providers.reduce((n, p) => n + p.imageModels.length, 0), 10, 'Image model count changed');
 equal(BUNDLED_CATALOG.getModel('kimi', 'kimi-k3').thinking.maxOutputTokensParameter,
     'max_completion_tokens', 'Kimi output token parameter was lost');
@@ -109,6 +109,9 @@ for (const [retiredId, targetId] of [
     geminiBaseline.models = geminiBaseline.models.filter(model => model.id !== retiredId);
 }
 baseline.find(item => item.id === 'kimi').defaultModelId = 'kimi-k3.1-pro';
+const grokBaseline = baseline.find(item => item.id === 'grok');
+grokBaseline.defaultModelId = 'grok-4.7';
+grokBaseline.models.find(model => model.id === 'grok-4.5').contextWindowTokens = 500000;
 for (const oldProvider of baseline) {
     const current = defaults.getProvider(oldProvider.id);
     for (const [key, expected] of Object.entries(oldProvider)) {
@@ -154,6 +157,29 @@ equal(defaults.getThinkingLevels('gemini', 'gemini-helium'), ['minimal', 'low', 
     'Gemini Helium thinking levels mismatch');
 equal(defaults.getDefaultThinkingLevel('gemini', 'gemini-helium'), 'high',
     'Gemini Helium default thinking level mismatch');
+
+const grokMultiAgent = defaults.resolve('grok', 'grok-4.20-multi-agent');
+equal(grokMultiAgent.model.id, 'grok-4.20-multi-agent', 'Grok 4.20 Multi-Agent resolved to another model');
+equal(grokMultiAgent.model.contextWindowTokens, 1000000, 'Grok 4.20 Multi-Agent context window mismatch');
+equal(defaults.getThinkingLevels('grok', 'grok-4.20-multi-agent'), ['low', 'medium', 'high', 'xhigh'],
+    'Grok 4.20 Multi-Agent thinking levels mismatch');
+equal(defaults.getDefaultThinkingLevel('grok', 'grok-4.20-multi-agent'), 'low',
+    'Grok 4.20 Multi-Agent default thinking level mismatch');
+equal(defaults.resolve('grok', 'grok-4.5').model.contextWindowTokens, 500000,
+    'Grok 4.5 context window should match xAI documentation');
+for (const [alias, canonical] of [
+    ['grok-4.7-latest', 'grok-4.7'],
+    ['grok-4.20-multi-agent-0309', 'grok-4.20-multi-agent'],
+    ['grok-3', 'grok-4.3'],
+    ['grok-4-0709', 'grok-4.3'],
+    ['grok-code-fast-1', 'grok-4.5'],
+    ['grok-build-0.1', 'grok-4.5'],
+]) {
+    equal(BUNDLED_CATALOG.normalizeId('grok', alias, false), canonical,
+        `Grok alias ${alias} did not resolve to ${canonical}`);
+}
+equal(BUNDLED_CATALOG.normalizeId('grok', 'grok-imagine-image-pro', true), 'grok-imagine-image-2.0',
+    'Retired grok-imagine-image-pro did not resolve to grok-imagine-image-2.0');
 
 let calls = 0;
 const storage = new MemoryStorage();

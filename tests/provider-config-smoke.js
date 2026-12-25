@@ -308,11 +308,23 @@ if (geminiHeliumModel.contextWindowTokens !== 1048576 || geminiHeliumModel.maxOu
 if (defaultStore.resolve('grok', 'grok4.6').model.id !== 'grok-4.6')
     throw new Error('Grok 4.6 alias should resolve to the canonical model id');
 
+if (defaultStore.resolve('grok', 'grok-4.7-latest').model.id !== 'grok-4.7')
+    throw new Error('Grok 4.7 latest alias should resolve to the canonical model id');
+
+if (defaultStore.getDefaultModel('grok').id !== 'grok-4.7')
+    throw new Error('Grok default model should be Grok 4.7');
+
 if (defaultStore.resolve('grok', 'grok-4.6').model.contextWindowTokens !== 500000)
     throw new Error('Grok 4.6 context window should be 500K tokens');
 
+if (defaultStore.resolve('grok', 'grok-4.5').model.contextWindowTokens !== 500000)
+    throw new Error('Grok 4.5 context window should be 500K tokens');
+
 if (defaultStore.resolve('grok', 'grok-4.3').model.contextWindowTokens !== 1000000)
     throw new Error('Grok 4.3 context window should be 1M tokens');
+
+if (defaultStore.resolve('grok', 'grok-4.20-multi-agent').model.contextWindowTokens !== 1000000)
+    throw new Error('Grok 4.20 Multi-Agent context window should be 1M tokens');
 
 const expectedNativeSearchTools = {
     openai: 'web_search',
@@ -523,10 +535,16 @@ if (searchOnlyStore.createWebSearchFallbackConfig().apiKey !== 'search-only-key'
 
 const grokProvider = defaultStore.getProvider('grok');
 
-if (grokProvider.defaultModelId !== 'grok-4.6'
-    || grokProvider.models.map((model) => model.id).join(',') !== 'grok-4.7,grok-4.6,grok-4.5,grok-4.3') {
-    throw new Error('Grok 4.6 should lead the supported Grok model catalog');
+if (grokProvider.defaultModelId !== 'grok-4.7'
+    || grokProvider.models.map((model) => model.id).join(',') !== 'grok-4.7,grok-4.6,grok-4.5,grok-4.3,grok-4.20-multi-agent') {
+    throw new Error('Grok 4.7 should lead the supported Grok model catalog');
 }
+
+if (defaultStore.getThinkingLevels('grok', 'grok-4.7').join(',') !== 'low,medium,high,xhigh')
+    throw new Error('Grok 4.7 should expose low/medium/high/xhigh reasoning levels');
+
+if (defaultStore.getDefaultThinkingLevel('grok', 'grok-4.7') !== 'high')
+    throw new Error('Grok 4.7 should default to high reasoning');
 
 if (defaultStore.getThinkingLevels('grok', 'grok-4.6').join(',') !== 'low,medium,high,xhigh')
     throw new Error('Grok 4.6 should expose low/medium/high/xhigh reasoning levels');
@@ -542,6 +560,11 @@ if (defaultStore.getDefaultThinkingLevel('grok', 'grok-4.5') !== 'high')
 
 if (defaultStore.getThinkingLevels('grok', 'grok-4.3').join(',') !== 'off,low,medium,high')
     throw new Error('Grok 4.3 should expose off/low/medium/high reasoning levels');
+
+if (defaultStore.getThinkingLevels('grok', 'grok-4.20-multi-agent').join(',') !== 'low,medium,high,xhigh'
+    || defaultStore.getDefaultThinkingLevel('grok', 'grok-4.20-multi-agent') !== 'low') {
+    throw new Error('Grok 4.20 Multi-Agent should expose low/medium/high/xhigh reasoning and default to low');
+}
 
 const discoveredContextStore = new ProviderConfigStore(undefined, {
     settings: new MemorySettings({

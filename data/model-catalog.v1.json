@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "revision": 8,
-  "publishedAt": "2026-12-25T03:58:02Z",
+  "revision": 9,
+  "publishedAt": "2026-12-25T05:10:00Z",
   "minAppVersion": "0.5.46",
   "requiredRuntimeFeatures": [
     "model-catalog-v1"
@@ -1385,10 +1385,26 @@
     },
     {
       "id": "grok",
-      "defaultModelId": "grok-4.6",
+      "defaultModelId": "grok-4.7",
       "defaultImageModelId": "grok-imagine-image-2.0",
       "aliases": {
-        "grok4.6": "grok-4.6"
+        "grok4.7": "grok-4.7",
+        "grok-4.7-latest": "grok-4.7",
+        "grok4.6": "grok-4.6",
+        "grok-4.6-latest": "grok-4.6",
+        "grok-4.5-latest": "grok-4.5",
+        "grok-build-latest": "grok-4.5",
+        "grok-build-0.1": "grok-4.5",
+        "grok-code-fast-1": "grok-4.5",
+        "grok-4.3-latest": "grok-4.3",
+        "grok-3": "grok-4.3",
+        "grok-4-0709": "grok-4.3",
+        "grok-4-fast-reasoning": "grok-4.3",
+        "grok-4-fast-non-reasoning": "grok-4.3",
+        "grok-4-1-fast-reasoning": "grok-4.3",
+        "grok-4-1-fast-non-reasoning": "grok-4.3",
+        "grok-4.20-multi-agent-0309": "grok-4.20-multi-agent",
+        "grok-4.20-multi-agent-latest": "grok-4.20-multi-agent"
       },
       "discovery": {
         "chat": "curated",
@@ -1481,15 +1497,20 @@
             "defaultLevel": "high"
           },
           "sources": [
-            "https://docs.x.ai/developers/grok-4-7"
+            "https://docs.x.ai/developers/models/grok-4.7",
+            "https://docs.x.ai/developers/grok-4-7",
+            "https://docs.x.ai/developers/model-capabilities/text/reasoning"
           ],
-          "verifiedAt": "2026-11-19"
+          "verifiedAt": "2026-12-25"
         },
         {
           "id": "grok-4.6",
           "name": "Grok 4.6",
           "description": "xAI frontier model for coding, agentic tasks, and knowledge work.",
           "contextWindowTokens": 500000,
+          "supportsImageAttachments": true,
+          "supportsFunctionCalling": true,
+          "supportsStreaming": true,
           "thinking": {
             "api": "xai-reasoning",
             "levels": [
@@ -1499,13 +1520,21 @@
               "xhigh"
             ],
             "defaultLevel": "high"
-          }
+          },
+          "sources": [
+            "https://docs.x.ai/developers/models/grok-4.6",
+            "https://docs.x.ai/developers/model-capabilities/text/reasoning"
+          ],
+          "verifiedAt": "2026-12-25"
         },
         {
           "id": "grok-4.5",
           "name": "Grok 4.5",
           "description": "xAI Grok model for frontier chat, coding, and agentic work.",
-          "contextWindowTokens": 1000000,
+          "contextWindowTokens": 500000,
+          "supportsImageAttachments": true,
+          "supportsFunctionCalling": true,
+          "supportsStreaming": true,
           "thinking": {
             "api": "xai-reasoning",
             "levels": [
@@ -1514,13 +1543,21 @@
               "high"
             ],
             "defaultLevel": "high"
-          }
+          },
+          "sources": [
+            "https://docs.x.ai/developers/models/grok-4.5",
+            "https://docs.x.ai/developers/model-capabilities/text/reasoning"
+          ],
+          "verifiedAt": "2026-12-25"
         },
         {
           "id": "grok-4.3",
           "name": "Grok 4.3",
           "description": "xAI Grok text and vision model with a 1M token context window.",
           "contextWindowTokens": 1000000,
+          "supportsImageAttachments": true,
+          "supportsFunctionCalling": true,
+          "supportsStreaming": true,
           "thinking": {
             "api": "xai-reasoning",
             "levels": [
@@ -1531,7 +1568,36 @@
             ],
             "defaultLevel": "low",
             "offEffort": "none"
-          }
+          },
+          "sources": [
+            "https://docs.x.ai/developers/models/grok-4.3",
+            "https://docs.x.ai/developers/model-capabilities/text/reasoning"
+          ],
+          "verifiedAt": "2026-12-25"
+        },
+        {
+          "id": "grok-4.20-multi-agent",
+          "name": "Grok 4.20 Multi-Agent",
+          "description": "xAI multi-agent deep research model coordinating 4 or 16 parallel agents.",
+          "contextWindowTokens": 1000000,
+          "supportsImageAttachments": true,
+          "supportsFunctionCalling": true,
+          "supportsStreaming": true,
+          "thinking": {
+            "api": "xai-reasoning",
+            "levels": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "defaultLevel": "low"
+          },
+          "sources": [
+            "https://docs.x.ai/developers/models/grok-4.20-multi-agent-0309",
+            "https://docs.x.ai/developers/model-capabilities/text/multi-agent"
+          ],
+          "verifiedAt": "2026-12-25"
         }
       ],
       "imageModels": [
@@ -1556,12 +1622,16 @@
             "https://docs.x.ai/developers/models/grok-imagine-image-2.0",
             "https://docs.x.ai/developers/migration/imagine-image-quality-nov-2"
           ],
-          "verifiedAt": "2026-11-19"
+          "verifiedAt": "2026-12-25"
         },
         {
           "id": "grok-imagine-image",
           "name": "Grok Imagine Image",
-          "description": "xAI Grok Imagine image generation model."
+          "description": "xAI Grok Imagine image generation model.",
+          "sources": [
+            "https://docs.x.ai/developers/models/grok-imagine-image"
+          ],
+          "verifiedAt": "2026-12-25"
         }
       ],
       "imageModelDefaults": {
@@ -1599,7 +1669,8 @@
         }
       },
       "imageAliases": {
-        "grok-imagine-image-quality": "grok-imagine-image-2.0"
+        "grok-imagine-image-quality": "grok-imagine-image-2.0",
+        "grok-imagine-image-pro": "grok-imagine-image-2.0"
       }
     },
     {

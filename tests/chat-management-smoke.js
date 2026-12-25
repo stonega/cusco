@@ -240,9 +240,9 @@ if (zaiProvider.defaultModelId !== 'glm-5.3'
 const grokProvider = providers.getProvider('grok');
 
 if (grokProvider.baseUrl !== 'https://api.x.ai/v1'
-    || grokProvider.defaultModelId !== 'grok-4.6'
+    || grokProvider.defaultModelId !== 'grok-4.7'
     || grokProvider.defaultImageModelId !== 'grok-imagine-image-2.0'
-    || grokProvider.models.map((model) => model.id).join(',') !== 'grok-4.7,grok-4.6,grok-4.5,grok-4.3'
+    || grokProvider.models.map((model) => model.id).join(',') !== 'grok-4.7,grok-4.6,grok-4.5,grok-4.3,grok-4.20-multi-agent'
     || grokProvider.imageModels.map((model) => model.id).join(',') !== 'grok-imagine-image-2.0,grok-imagine-image')
     throw new Error('Grok models were not configured');
 

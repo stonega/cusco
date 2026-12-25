@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Add xAI Grok 4.20 Multi-Agent (`grok-4.20-multi-agent`) with a 1M-token context window and configurable 4/16-agent reasoning effort.
+
+### Changed
+
+- Move the Grok default chat model to Grok 4.7 (`grok-4.7`), align Grok 4.5's context window to 500K tokens, and add aliases for `-latest` and retired Grok model slugs.
+
 ## [0.5.58] - 2026-12-25
 
 ### Added

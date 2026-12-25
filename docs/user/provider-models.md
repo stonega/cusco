@@ -59,9 +59,9 @@ support keep the chat picker disabled.
 | Kimi | `kimi-k3.1-pro` | `kimi-k2.7-code` | `Auto` |
 | Kimi | `kimi-k3.1-pro` | `kimi-k2.6` | `Off`, `Auto` |
 | DeepSeek | `deepseek-v4-pro` | `deepseek-v4-pro`, `deepseek-flash` | `Off`, `Low`, `High`, `Max` |
-| Grok | `grok-4.6` | `grok-4.7`, `grok-4.6` | `Low`, `Medium`, `High`, `X-High` |
-| Grok | `grok-4.6` | `grok-4.5` | `Low`, `Medium`, `High` |
-| Grok | `grok-4.6` | `grok-4.3` | `Off`, `Low`, `Medium`, `High` |
+| Grok | `grok-4.7` | `grok-4.7`, `grok-4.6`, `grok-4.20-multi-agent` | `Low`, `Medium`, `High`, `X-High` |
+| Grok | `grok-4.7` | `grok-4.5` | `Low`, `Medium`, `High` |
+| Grok | `grok-4.7` | `grok-4.3` | `Off`, `Low`, `Medium`, `High` |
 | Z.ai | `glm-5.3` | `glm-5.4`, `glm-5.3` | `Low`, `High`, `Max` |
 | Z.ai | `glm-5.3` | `glm-5.3-flash`, `glm-5.3-flashx`, `glm-5.3-flashx-legal` | `Low`, `High`, `Max` |
 | Z.ai | `glm-5.3` | `glm-5.2` | `Off`, `Auto`, `High`, `Max` |
@@ -103,9 +103,8 @@ from the built-in model metadata.
 | Kimi | `kimi-k2.6` | 256K tokens |
 | DeepSeek | `deepseek-v4-pro` | 1M tokens |
 | DeepSeek | `deepseek-flash` | 1M tokens |
-| Grok | `grok-4.7`, `grok-4.6` | 500K tokens |
-| Grok | `grok-4.5` | 1M tokens |
-| Grok | `grok-4.3` | 1M tokens |
+| Grok | `grok-4.7`, `grok-4.6`, `grok-4.5` | 500K tokens |
+| Grok | `grok-4.3`, `grok-4.20-multi-agent` | 1M tokens |
 | Z.ai | `glm-5.4`, `glm-5.3` | 1M tokens |
 | Z.ai | `glm-5.3-flash`, `glm-5.3-flashx`, `glm-5.3-flashx-legal` | 1M tokens |
 | Z.ai | `glm-5.2` | 1M tokens |
@@ -172,9 +171,15 @@ models that use its OpenAI-compatible image generation endpoint.
   See [DeepSeek models](https://api-docs.deepseek.com/quick_start/pricing),
   [vision](https://api-docs.deepseek.com/guides/vision), and
   [Responses compatibility](https://api-docs.deepseek.com/guides/responses_api).
-- Grok 4.7 and 4.6 default to `High` reasoning. Saved
-  `grok-imagine-image-quality` selections resolve to `grok-imagine-image-2.0`,
-  which defaults to `low` quality in Cusco to match xAI's redirect.
+- Grok defaults to `grok-4.7`. Grok 4.7, 4.6, and 4.5 default to `High`
+  reasoning and have a 500K-token context window. `grok-4.20-multi-agent`
+  coordinates 4 parallel agents at `Low` or `Medium` reasoning effort and 16
+  agents at `High` or `X-High`. Retired chat slugs (`grok-3`, `grok-4-0709`,
+  `grok-4-fast-*`, `grok-4-1-fast-*`) resolve to `grok-4.3`, `grok-code-fast-1`
+  and `grok-build-0.1` resolve to `grok-4.5`, and saved
+  `grok-imagine-image-quality` and `grok-imagine-image-pro` selections resolve
+  to `grok-imagine-image-2.0`, which defaults to `low` quality in Cusco to match
+  xAI's redirect.
 - GLM-5.4, GLM-5.3, and the GLM-5.3 Flash family use always-on thinking and
   default to `Max`. GLM-5.4 and the Flash family have a 131,072-token maximum
   output, accept images in Cusco, and stream tool calls. GLM-5.4's native
@@ -210,9 +215,10 @@ models that use its OpenAI-compatible image generation endpoint.
 | DeepSeek | `deepseek-v4-pro` | DeepSeek reasoning-capable model. | `Off`, `Low`, `High`, `Max` |
 | DeepSeek | `deepseek-flash` | DeepSeek V4.1 Flash model with text and image input. | `Off`, `Low`, `High`, `Max` |
 | Grok | `grok-4.7` | xAI flagship for coding, agent workflows, and knowledge work. | `Low`, `Medium`, `High`, `X-High` |
-| Grok | `grok-4.6` | xAI frontier model for coding, agentic tasks, and knowledge work. | `Low`, `Medium`, `High`, `XHigh` |
+| Grok | `grok-4.6` | xAI frontier model for coding, agentic tasks, and knowledge work. | `Low`, `Medium`, `High`, `X-High` |
 | Grok | `grok-4.5` | xAI Grok model for frontier chat, coding, and agentic work. | `Low`, `Medium`, `High` |
 | Grok | `grok-4.3` | xAI Grok text and vision model with a 1M token context window. | `Off`, `Low`, `Medium`, `High` |
+| Grok | `grok-4.20-multi-agent` | xAI multi-agent deep research model coordinating 4 or 16 parallel agents. | `Low`, `Medium`, `High`, `X-High` |
 | Z.ai | `glm-5.4` | Z.ai flagship multimodal model for coding, reasoning, and long-horizon tasks. | `Low`, `High`, `Max` |
 | Z.ai | `glm-5.3` | Z.ai model for complex coding and long-horizon agent tasks. | `Low`, `High`, `Max` |
 | Z.ai | `glm-5.3-flash` | Z.ai cost-efficient native multimodal model for coding, agentic work, and visual understanding. | `Low`, `High`, `Max` |
@@ -245,6 +251,10 @@ models that use its OpenAI-compatible image generation endpoint.
 - DeepSeek Vision guide: https://api-docs.deepseek.com/guides/vision
 - DeepSeek models and pricing: https://api-docs.deepseek.com/quick_start/pricing
 - DeepSeek thinking mode: https://api-docs.deepseek.com/guides/thinking_mode
+- xAI models overview: https://docs.x.ai/developers/models
+- xAI reasoning guide: https://docs.x.ai/developers/model-capabilities/text/reasoning
+- xAI multi-agent research guide: https://docs.x.ai/developers/model-capabilities/text/multi-agent
+- xAI model retirement guide: https://docs.x.ai/developers/migration/may-15-retirement
 - xAI chat completions API: https://docs.x.ai/developers/rest-api-reference/inference/chat
 - xAI Grok 4.6 developer guide: https://docs.x.ai/developers/grok-4-6
 - xAI Grok 4.6 announcement: https://x.ai/news/grok-4-6
