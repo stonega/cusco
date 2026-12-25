@@ -136,6 +136,9 @@ export class ConversationManager {
         this._conversations = stored.conversations.map((conversation) => (
             this._prepareConversation(conversation)
         ));
+        this._conversationsById = new Map(
+            this._conversations.map((conversation) => [conversation.id, conversation]),
+        );
         this._activeConversationId = null;
         this._defaultProviderId = providerId;
         this._defaultModelId = modelId;
@@ -190,6 +193,7 @@ export class ConversationManager {
         });
 
         this._conversations.unshift(conversation);
+        this._conversationsById.set(conversation.id, conversation);
         this._activeConversationId = conversation.id;
 
         const shouldPersistImmediately = options.persistImmediately === true
@@ -209,7 +213,7 @@ export class ConversationManager {
     }
 
     getConversation(conversationId) {
-        return this._conversations.find((conversation) => conversation.id === conversationId) ?? null;
+        return this._conversationsById.get(conversationId) ?? null;
     }
 
     selectConversation(conversationId) {
@@ -352,6 +356,7 @@ export class ConversationManager {
             throw new Error(`Conversation does not exist: ${conversationId}`);
 
         const [conversation] = this._conversations.splice(index, 1);
+        this._conversationsById.delete(conversationId);
         const wasTransient = this._transientConversationIds.delete(conversationId);
         this._conversationPersistenceVersions.delete(conversationId);
         this._hydratedConversations.delete(conversationId);
@@ -712,14 +717,24 @@ export class ConversationManager {
         if (!conversation)
             throw new Error(`Conversation does not exist: ${conversationId}`);
 
-        const index = conversation.messages.findIndex((message) => message.id === messageId);
+        const messages = conversation.messages;
+        const lastIndex = messages.length - 1;
+        if (lastIndex >= 0 && messages[lastIndex].id === messageId) {
+            return {
+                conversation,
+                message: messages[lastIndex],
+                index: lastIndex,
+            };
+        }
+
+        const index = messages.findIndex((message) => message.id === messageId);
 
         if (index < 0)
             throw new Error(`Message does not exist: ${messageId}`);
 
         return {
             conversation,
-            message: conversation.messages[index],
+            message: messages[index],
             index,
         };
     }
@@ -841,9 +856,7 @@ export class ConversationManager {
                     if (this.isConversationTransient(conversationId))
                         continue;
 
-                    const storedConversation = this._conversations.find((item) => (
-                        item.id === conversationId
-                    ));
+                    const storedConversation = this.getConversation(conversationId);
 
                     if (!storedConversation)
                         continue;
@@ -985,9 +998,7 @@ export class ConversationManager {
                     continue;
                 }
 
-                const storedConversation = this._conversations.find((item) => (
-                    item.id === conversationId
-                ));
+                const storedConversation = this.getConversation(conversationId);
 
                 if (!storedConversation)
                     continue;

@@ -8,7 +8,14 @@ import { createBundledIcon } from './bundledIcons.js';
 import { clipboardFormatsContainImage, composerHintPresentation } from './chat/presentation.js';
 import { createAttachmentPreviewCard } from './composer/attachmentsController.js';
 import { createAttachButton, createAttachmentRow, createComposerInput, isComposerSendKey } from './composer/widgets.js';
-import { presentImageViewer } from './imageEditor/window.js';
+let quickPromptImageViewerModulePromise = null;
+function loadQuickPromptImageViewerModule() {
+    quickPromptImageViewerModulePromise ??= import('./imageEditor/window.js').catch((error) => {
+        quickPromptImageViewerModulePromise = null;
+        throw error;
+    });
+    return quickPromptImageViewerModulePromise;
+}
 import { AppSettingsStore } from './settings/appSettings.js';
 import { inspectPath } from './quickPromptContext.js';
 
@@ -156,7 +163,11 @@ export class QuickPrompt {
     _addItem(item) {
         this._items.push(item);
         const row = createAttachmentPreviewCard(item, {
-            onOpen: image => presentImageViewer({ parent: this.window, image }),
+            onOpen: (image) => {
+                loadQuickPromptImageViewerModule()
+                    .then(({ presentImageViewer }) => presentImageViewer({ parent: this.window, image }))
+                    .catch((error) => logError(error, 'Failed to open image viewer'));
+            },
             onRemove: () => {
                 this._items.splice(this._items.indexOf(item), 1);
                 this._rows.remove(row);

@@ -13,7 +13,14 @@ const SELECTION_STATE_VERSION = 1;
 // always verified against the record, so filter false positives affect I/O only.
 const SEARCH_BLOOM_BYTES = 256;
 const SEARCH_BLOOM_HASH_SEEDS = [0, 0x9e3779b9, 0x85ebca6b];
+const SEARCH_BLOOM_INIT_0 = (2166136261 ^ SEARCH_BLOOM_HASH_SEEDS[0]) | 0;
+const SEARCH_BLOOM_INIT_1 = (2166136261 ^ SEARCH_BLOOM_HASH_SEEDS[1]) | 0;
+const SEARCH_BLOOM_INIT_2 = (2166136261 ^ SEARCH_BLOOM_HASH_SEEDS[2]) | 0;
 const SEARCH_SNIPPET_LENGTH = 160;
+const MAX_DECODED_BLOOM_CACHE = 2048;
+const UTF8_ENCODER = new TextEncoder();
+const UTF8_DECODER = new TextDecoder();
+const DECODED_BLOOM_CACHE = new Map();
 
 function defaultConversationDatabasePath() {
     return GLib.build_filenamev([
@@ -133,41 +140,88 @@ function collapseSearchSnippet(value) {
 }
 
 function bloomHash(value, start, end, seed) {
-    let hash = (2166136261 ^ seed) >>> 0;
+    let hash = (2166136261 ^ seed) | 0;
 
     for (let index = start; index < end; index += 1) {
-        hash ^= value.charCodeAt(index);
-        hash = Math.imul(hash, 16777619) >>> 0;
+        hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
     }
 
-    return hash;
-}
-
-function addBloomValue(bytes, text, start, end) {
-    const bitCount = bytes.length * 8;
-
-    for (const seed of SEARCH_BLOOM_HASH_SEEDS) {
-        const bit = bloomHash(text, start, end, seed) % bitCount;
-        bytes[Math.floor(bit / 8)] |= 1 << (bit % 8);
-    }
+    return hash >>> 0;
 }
 
 function addSearchTextToBloom(bytes, value) {
     const text = normalizedSearchText(value);
-    // Track code point boundaries, but hash the original UTF-16 units so
-    // existing filters remain compatible without allocating substring arrays.
-    let previous = -1;
-    let penultimate = -1;
-    for (let start = 0; start < text.length;) {
-        const end = start + (text.codePointAt(start) > 0xffff ? 2 : 1);
-        addBloomValue(bytes, text, start, end);
-        if (previous >= 0)
-            addBloomValue(bytes, text, previous, end);
-        if (penultimate >= 0)
-            addBloomValue(bytes, text, penultimate, end);
-        penultimate = previous;
-        previous = start;
-        start = end;
+    const len = text.length;
+    // Rolling FNV-1a over 1-, 2-, and 3-codepoint n-grams produces bit-for-bit
+    // identical filters to hashing each slice from scratch, without inner loops.
+    let hasPrev = false;
+    let hasPenult = false;
+    let p1a = 0, p1b = 0, p1c = 0;
+    let p2a = 0, p2b = 0, p2c = 0;
+
+    for (let index = 0; index < len;) {
+        const c0 = text.charCodeAt(index);
+        let h1a = Math.imul(SEARCH_BLOOM_INIT_0 ^ c0, 16777619);
+        let h1b = Math.imul(SEARCH_BLOOM_INIT_1 ^ c0, 16777619);
+        let h1c = Math.imul(SEARCH_BLOOM_INIT_2 ^ c0, 16777619);
+        let h2a = 0, h2b = 0, h2c = 0;
+        let h3a = 0, h3b = 0, h3c = 0;
+
+        if (hasPrev) {
+            h2a = Math.imul(p1a ^ c0, 16777619);
+            h2b = Math.imul(p1b ^ c0, 16777619);
+            h2c = Math.imul(p1c ^ c0, 16777619);
+        }
+        if (hasPenult) {
+            h3a = Math.imul(p2a ^ c0, 16777619);
+            h3b = Math.imul(p2b ^ c0, 16777619);
+            h3c = Math.imul(p2c ^ c0, 16777619);
+        }
+
+        // Surrogate pair: feed the low surrogate into the same code point's hash.
+        if (c0 >= 0xd800 && c0 <= 0xdbff && index + 1 < len) {
+            const c1 = text.charCodeAt(index + 1);
+            if (c1 >= 0xdc00 && c1 <= 0xdfff) {
+                h1a = Math.imul(h1a ^ c1, 16777619);
+                h1b = Math.imul(h1b ^ c1, 16777619);
+                h1c = Math.imul(h1c ^ c1, 16777619);
+                if (hasPrev) {
+                    h2a = Math.imul(h2a ^ c1, 16777619);
+                    h2b = Math.imul(h2b ^ c1, 16777619);
+                    h2c = Math.imul(h2c ^ c1, 16777619);
+                }
+                if (hasPenult) {
+                    h3a = Math.imul(h3a ^ c1, 16777619);
+                    h3b = Math.imul(h3b ^ c1, 16777619);
+                    h3c = Math.imul(h3c ^ c1, 16777619);
+                }
+                index += 2;
+            } else {
+                index += 1;
+            }
+        } else {
+            index += 1;
+        }
+
+        bytes[(h1a >>> 3) & 255] |= 1 << (h1a & 7);
+        bytes[(h1b >>> 3) & 255] |= 1 << (h1b & 7);
+        bytes[(h1c >>> 3) & 255] |= 1 << (h1c & 7);
+
+        if (hasPrev) {
+            bytes[(h2a >>> 3) & 255] |= 1 << (h2a & 7);
+            bytes[(h2b >>> 3) & 255] |= 1 << (h2b & 7);
+            bytes[(h2c >>> 3) & 255] |= 1 << (h2c & 7);
+            if (hasPenult) {
+                bytes[(h3a >>> 3) & 255] |= 1 << (h3a & 7);
+                bytes[(h3b >>> 3) & 255] |= 1 << (h3b & 7);
+                bytes[(h3c >>> 3) & 255] |= 1 << (h3c & 7);
+            }
+            p2a = h2a; p2b = h2b; p2c = h2c;
+            hasPenult = true;
+        }
+
+        p1a = h1a; p1b = h1b; p1c = h1c;
+        hasPrev = true;
     }
 }
 
@@ -175,42 +229,89 @@ function conversationSearchBloom(conversation, messages) {
     const bytes = new Uint8Array(SEARCH_BLOOM_BYTES);
     addSearchTextToBloom(bytes, conversation.title);
 
-    for (const message of messages)
-        addSearchTextToBloom(bytes, message.content);
+    for (let i = 0; i < messages.length; i++)
+        addSearchTextToBloom(bytes, messages[i].content);
 
     return GLib.base64_encode(bytes);
 }
 
-function bloomMightContain(encodedBloom, query) {
+function decodeBloomBytes(encodedBloom) {
     if (!encodedBloom)
-        return true;
+        return null;
+
+    let bytes = DECODED_BLOOM_CACHE.get(encodedBloom);
+    if (bytes !== undefined)
+        return bytes;
 
     try {
-        const bytes = GLib.base64_decode(encodedBloom);
-        if (bytes.length !== SEARCH_BLOOM_BYTES || !query)
-            return true;
-
-        const bitCount = bytes.length * 8;
-        let start = 0;
-        let count = 0;
-        let end = 0;
-        for (const character of query) {
-            end += character.length;
-            count++;
-            if (count < 3 && end < query.length)
-                continue;
-
-            for (const seed of SEARCH_BLOOM_HASH_SEEDS) {
-                const bit = bloomHash(query, start, end, seed) % bitCount;
-                if ((bytes[Math.floor(bit / 8)] & (1 << (bit % 8))) === 0)
-                    return false;
-            }
-            start += query.codePointAt(start) > 0xffff ? 2 : 1;
-        }
-        return true;
+        const decoded = GLib.base64_decode(encodedBloom);
+        bytes = decoded.length === SEARCH_BLOOM_BYTES ? decoded : null;
     } catch (_error) {
-        return true;
+        bytes = null;
     }
+
+    if (DECODED_BLOOM_CACHE.size >= MAX_DECODED_BLOOM_CACHE)
+        DECODED_BLOOM_CACHE.delete(DECODED_BLOOM_CACHE.keys().next().value);
+    DECODED_BLOOM_CACHE.set(encodedBloom, bytes);
+    return bytes;
+}
+
+function compileBloomQuery(query) {
+    if (!query)
+        return null;
+
+    const masksByByte = new Uint8Array(SEARCH_BLOOM_BYTES);
+    let start = 0;
+    let count = 0;
+    let end = 0;
+
+    for (const character of query) {
+        end += character.length;
+        count++;
+        if (count < 3 && end < query.length)
+            continue;
+
+        for (let s = 0; s < SEARCH_BLOOM_HASH_SEEDS.length; s++) {
+            const hash = bloomHash(query, start, end, SEARCH_BLOOM_HASH_SEEDS[s]);
+            masksByByte[(hash >>> 3) & 255] |= 1 << (hash & 7);
+        }
+        start += query.codePointAt(start) > 0xffff ? 2 : 1;
+    }
+
+    let entryCount = 0;
+    for (let i = 0; i < SEARCH_BLOOM_BYTES; i++) {
+        if (masksByByte[i] !== 0)
+            entryCount++;
+    }
+
+    const indices = new Uint8Array(entryCount);
+    const masks = new Uint8Array(entryCount);
+    let cursor = 0;
+    for (let i = 0; i < SEARCH_BLOOM_BYTES; i++) {
+        if (masksByByte[i] !== 0) {
+            indices[cursor] = i;
+            masks[cursor] = masksByByte[i];
+            cursor++;
+        }
+    }
+
+    return { indices, masks, count: entryCount };
+}
+
+function compiledBloomMatches(encodedBloom, compiledQuery) {
+    if (!encodedBloom || !compiledQuery)
+        return true;
+
+    const bytes = decodeBloomBytes(encodedBloom);
+    if (!bytes)
+        return true;
+
+    const { indices, masks, count } = compiledQuery;
+    for (let i = 0; i < count; i++) {
+        if ((bytes[indices[i]] & masks[i]) !== masks[i])
+            return false;
+    }
+    return true;
 }
 
 function normalizeConversationSummary(conversation, options = {}) {
@@ -305,7 +406,7 @@ async function writeFileAtomicallyAsync(path, contents, cancellable = null) {
         `.${GLib.path_get_basename(path)}.${GLib.uuid_string_random()}.tmp`,
     ]);
     const file = Gio.File.new_for_path(tempPath);
-    const bytes = new TextEncoder().encode(contents);
+    const bytes = UTF8_ENCODER.encode(contents);
 
     try {
         await new Promise((resolve, reject) => {
@@ -345,7 +446,7 @@ async function writeFileAtomicallyAsync(path, contents, cancellable = null) {
 
 function readJsonFile(path) {
     const [, contents] = GLib.file_get_contents(path);
-    return JSON.parse(new TextDecoder().decode(contents));
+    return JSON.parse(UTF8_DECODER.decode(contents));
 }
 
 function messageSearchMatch(conversation, query) {
@@ -361,6 +462,7 @@ export class ConversationFileStore {
         this.recordsPath = options.recordsPath ?? `${this.path}.d`;
         this.pendingIndexPath = options.pendingIndexPath ?? `${this.path}.pending-index.d`;
         this._pendingSummaries = new Map();
+        this._digestCache = new Map();
         this.supportsLazyLoading = true;
     }
 
@@ -573,34 +675,44 @@ export class ConversationFileStore {
             : this.load().conversations;
         const includeArchived = Boolean(options.includeArchived);
         const limit = Math.max(0, Number(options.limit ?? Number.MAX_SAFE_INTEGER) || 0);
-        const summaries = source
-            .map((conversation) => normalizeConversationSummary(conversation))
-            .filter((conversation) => includeArchived || !conversation.archived);
+        if (limit === 0)
+            return [];
 
+        let candidates = source;
         if (options.sortByUpdatedAt) {
-            summaries.sort((left, right) => (
-                String(right.updatedAt).localeCompare(String(left.updatedAt))
-            ));
+            candidates = source
+                .filter((conversation) => includeArchived || !conversation?.archived)
+                .sort((left, right) => (
+                    String(right?.updatedAt ?? '').localeCompare(String(left?.updatedAt ?? ''))
+                ));
         }
 
+        const compiledQuery = compileBloomQuery(normalizedQuery);
         const matches = [];
 
-        for (const summary of summaries) {
+        for (let i = 0; i < candidates.length; i++) {
             if (matches.length >= limit)
                 break;
 
-            const titleMatches = normalizedSearchText(summary.title).includes(normalizedQuery);
+            const summary = candidates[i];
+            if (!summary || (!includeArchived && summary.archived))
+                continue;
 
-            if (titleMatches) {
+            const title = typeof summary.title === 'string' ? summary.title : 'New chat';
+            if (title.toLowerCase().includes(normalizedQuery)) {
+                const preview = typeof summary.lastMessagePreview === 'string'
+                    ? collapseSearchSnippet(summary.lastMessagePreview)
+                    : '';
                 matches.push({
                     id: summary.id,
-                    snippet: summary.lastMessagePreview || 'Cusco conversation',
+                    snippet: preview || 'Cusco conversation',
                 });
                 continue;
             }
 
-            if (summary.messageCount === 0
-                || !bloomMightContain(summary.searchBloom, normalizedQuery)) {
+            const messageCount = Math.max(0, Number(summary.messageCount) || 0);
+            if (messageCount === 0
+                || !compiledBloomMatches(summary.searchBloom, compiledQuery)) {
                 continue;
             }
 
@@ -651,14 +763,22 @@ export class ConversationFileStore {
         }
     }
 
-    _conversationRecordPath(conversationId) {
-        const digest = GLib.compute_checksum_for_string(
-            GLib.ChecksumType.SHA256,
-            String(conversationId ?? ''),
-            -1,
-        );
+    _conversationDigest(conversationId) {
+        const key = String(conversationId ?? '');
+        let digest = this._digestCache.get(key);
+        if (digest === undefined) {
+            digest = GLib.compute_checksum_for_string(
+                GLib.ChecksumType.SHA256,
+                key,
+                -1,
+            );
+            this._digestCache.set(key, digest);
+        }
+        return digest;
+    }
 
-        return GLib.build_filenamev([this.recordsPath, `${digest}.json`]);
+    _conversationRecordPath(conversationId) {
+        return GLib.build_filenamev([this.recordsPath, `${this._conversationDigest(conversationId)}.json`]);
     }
 
     _markIndexUpdatePending(conversationId) {
@@ -855,12 +975,6 @@ export class ConversationFileStore {
     }
 
     _pendingMarkerPath(conversationId) {
-        const digest = GLib.compute_checksum_for_string(
-            GLib.ChecksumType.SHA256,
-            String(conversationId ?? ''),
-            -1,
-        );
-
-        return GLib.build_filenamev([this.pendingIndexPath, `${digest}.json`]);
+        return GLib.build_filenamev([this.pendingIndexPath, `${this._conversationDigest(conversationId)}.json`]);
     }
 }

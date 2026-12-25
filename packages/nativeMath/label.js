@@ -6,7 +6,10 @@ import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango?version=1.0';
 import PangoCairo from 'gi://PangoCairo?version=1.0';
 
-import { renderMath } from './render.js';
+import {
+    getLoadedMathRenderer,
+    loadMathRenderer,
+} from './rendererRegistry.js';
 
 const encoder = new TextEncoder();
 const textures = new Map();
@@ -72,48 +75,105 @@ class MathLabel extends Gtk.Label {
     _init(properties = {}) {
         super._init(properties);
         this._mathSpans = [];
+        this._pendingMathRanges = null;
+        this._mathModelGeneration = 0;
         this._referenceAttributes = null;
+        this._hasAppliedAttributes = false;
     }
 
     setMathModel(model) {
-        this.set_markup(model?.markup || ' ');
-        this._mathSpans = (model?.mathRanges ?? []).flatMap((range) => {
-            const math = renderMath(range.tex, range.display);
-            return math ? [{ ...range, math }] : [];
+        const markup = model?.markup || ' ';
+        this.set_markup(markup);
+        this._mathModelGeneration++;
+        const ranges = model?.mathRanges;
+
+        if (!ranges || ranges.length === 0) {
+            this._pendingMathRanges = null;
+            this._mathSpans = [];
+            this._updateMathAttributes();
+            return;
+        }
+
+        const renderMath = getLoadedMathRenderer();
+        if (renderMath) {
+            this._pendingMathRanges = null;
+            this._applyRenderedMathRanges(ranges, renderMath);
+            return;
+        }
+
+        // Defer loading the 1.6 MB MathJax bundle until a label actually has math.
+        this._pendingMathRanges = ranges;
+        this._mathSpans = [];
+        this._updateMathAttributes();
+        const generation = this._mathModelGeneration;
+        loadMathRenderer().then((loadedRenderMath) => {
+            if (this._mathModelGeneration !== generation || !this._pendingMathRanges)
+                return;
+            const pending = this._pendingMathRanges;
+            this._pendingMathRanges = null;
+            this._applyRenderedMathRanges(pending, loadedRenderMath);
+            this.queue_draw();
+        }).catch((error) => {
+            logError(error, 'Failed to load native math renderer');
         });
+    }
+
+    _applyRenderedMathRanges(ranges, renderMath) {
+        const spans = [];
+        for (let i = 0; i < ranges.length; i++) {
+            const range = ranges[i];
+            const math = renderMath(range.tex, range.display);
+            if (math)
+                spans.push({ ...range, math });
+        }
+        this._mathSpans = spans;
         this._updateMathAttributes();
     }
 
     setReferenceAttributes(attributes) {
+        if (!attributes && !this._referenceAttributes)
+            return;
         this._referenceAttributes = attributes;
         this._updateMathAttributes();
     }
 
     _updateMathAttributes() {
+        if (this._mathSpans.length === 0 && !this._referenceAttributes) {
+            if (this._hasAppliedAttributes) {
+                this.set_attributes(null);
+                this._hasAppliedAttributes = false;
+            }
+            return;
+        }
+
         const attributes = this._referenceAttributes?.copy() ?? new Pango.AttrList();
         const renderedSpans = [];
-        for (const span of this._mathSpans) {
-            const em = mathFontSize(this, span.start);
-            const [, , svgWidth, svgHeight] = span.math.viewBox;
-            const scale = Math.min(em / 1000, 1600 / svgWidth, 600 / svgHeight);
-            span.width = svgWidth * scale;
-            span.height = svgHeight * scale;
-            span.ascent = span.height * (1 - span.math.depthRatio);
-            try {
-                // Confirm rasterization before hiding the readable source glyphs.
-                mathTexture(span.math, span.width, span.height,
-                    this.get_color().to_string(), this.get_scale_factor());
-            } catch (_error) {
-                continue;
+        if (this._mathSpans.length > 0) {
+            const colorString = this.get_color().to_string();
+            const scaleFactor = this.get_scale_factor();
+            for (const span of this._mathSpans) {
+                const em = mathFontSize(this, span.start);
+                const [, , svgWidth, svgHeight] = span.math.viewBox;
+                const scale = Math.min(em / 1000, 1600 / svgWidth, 600 / svgHeight);
+                span.width = svgWidth * scale;
+                span.height = svgHeight * scale;
+                span.ascent = span.height * (1 - span.math.depthRatio);
+                try {
+                    // Confirm rasterization before hiding the readable source glyphs.
+                    mathTexture(span.math, span.width, span.height, colorString, scaleFactor);
+                } catch (_error) {
+                    continue;
+                }
+                const logical = rectangle(0, -span.ascent, span.width + 2, span.height);
+                insertAttribute(attributes, Pango.attr_shape_new(rectangle(), logical), span.start, span.start + 1);
+                insertAttribute(attributes, Pango.attr_shape_new(rectangle(), rectangle()), span.start + 1, span.end);
+                insertAttribute(attributes, Pango.attr_allow_breaks_new(false), span.start, span.end);
+                renderedSpans.push(span);
             }
-            const logical = rectangle(0, -span.ascent, span.width + 2, span.height);
-            insertAttribute(attributes, Pango.attr_shape_new(rectangle(), logical), span.start, span.start + 1);
-            insertAttribute(attributes, Pango.attr_shape_new(rectangle(), rectangle()), span.start + 1, span.end);
-            insertAttribute(attributes, Pango.attr_allow_breaks_new(false), span.start, span.end);
-            renderedSpans.push(span);
         }
         this._mathSpans = renderedSpans;
         this.set_attributes(attributes);
+        this._hasAppliedAttributes = true;
     }
 
     vfunc_css_changed(change) {
@@ -135,6 +195,9 @@ class MathLabel extends Gtk.Label {
             baselines.push({ start: line.start_index, baseline: iterator.get_baseline() / Pango.SCALE });
         } while (iterator.next_line());
 
+        const colorString = this.get_color().to_string();
+        const scaleFactor = this.get_scale_factor();
+
         for (const span of this._mathSpans) {
             const position = layout.index_to_pos(span.start);
             const line = baselines.findLast((entry) => entry.start <= span.start);
@@ -143,8 +206,7 @@ class MathLabel extends Gtk.Label {
             const bounds = new Graphene.Rect();
             bounds.init(offsetX + position.x / Pango.SCALE + 1,
                 offsetY + line.baseline - span.ascent, span.width, span.height);
-            const texture = mathTexture(span.math, span.width, span.height,
-                this.get_color().to_string(), this.get_scale_factor());
+            const texture = mathTexture(span.math, span.width, span.height, colorString, scaleFactor);
             snapshot.append_texture(texture, bounds);
         }
     }

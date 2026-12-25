@@ -23,11 +23,10 @@ import { ConversationSidebar } from './chat/conversationSidebar.js';
 import { MessagePresenter } from './chat/messagePresenter.js';
 import { MessageActions } from './chat/messageActions.js';
 import { PendingMessagesController } from './chat/pendingMessages.js';
-import { PluginsPage } from './chat/pluginsPage.js';
 import {
     estimateConversationUsage,
 } from './chat/usage.js';
-import { formatUsageNumberMarkup, UsagePage } from './chat/usagePage.js';
+import { formatUsageNumberMarkup } from './chat/usagePagePresentation.js';
 import { TurnCoordinator } from './chat/turnCoordinator.js';
 import { TurnSubmission } from './chat/turnSubmission.js';
 import { TranscriptRenderer } from './chat/transcriptRenderer.js';
@@ -89,8 +88,6 @@ import { ModelPicker } from './providers/modelPicker.js';
 import { createMessage } from './providers/provider.js';
 import { AppSettingsStore } from './settings/appSettings.js';
 import { configureAutomaticPluginServers, CuscoPluginClient } from './plugins/client.js';
-import { presentArchivedChatsWindow } from './settings/archivedChats.js';
-import { presentProviderSettingsDialog } from './settings/providerSettings.js';
 import { ConversationFileStore } from './storage/conversationStore.js';
 import { MemoryFileStore } from './storage/memoryStore.js';
 import { WorkspaceFileStore } from './storage/workspaceStore.js';
@@ -120,6 +117,43 @@ export {
 };
 
 const STREAMING_USAGE_UPDATE_INTERVAL_MS = 100;
+
+let usagePageModulePromise = null;
+let pluginsPageModulePromise = null;
+let providerSettingsModulePromise = null;
+let archivedChatsModulePromise = null;
+
+function loadUsagePageModule() {
+    usagePageModulePromise ??= import('./chat/usagePage.js').catch((error) => {
+        usagePageModulePromise = null;
+        throw error;
+    });
+    return usagePageModulePromise;
+}
+
+function loadPluginsPageModule() {
+    pluginsPageModulePromise ??= import('./chat/pluginsPage.js').catch((error) => {
+        pluginsPageModulePromise = null;
+        throw error;
+    });
+    return pluginsPageModulePromise;
+}
+
+function loadProviderSettingsModule() {
+    providerSettingsModulePromise ??= import('./settings/providerSettings.js').catch((error) => {
+        providerSettingsModulePromise = null;
+        throw error;
+    });
+    return providerSettingsModulePromise;
+}
+
+function loadArchivedChatsModule() {
+    archivedChatsModulePromise ??= import('./settings/archivedChats.js').catch((error) => {
+        archivedChatsModulePromise = null;
+        throw error;
+    });
+    return archivedChatsModulePromise;
+}
 
 function isGioError(error, code) {
     return typeof error?.matches === 'function' && error.matches(Gio.IOErrorEnum, code);
@@ -786,11 +820,10 @@ class CuscoWindow extends Adw.ApplicationWindow {
         this._scrollController = createTranscriptScrollController(this);
         this._transcriptRenderer = createTranscriptRenderer(this);
         this._composerUsage = createComposerUsageController(this);
-        this._usagePage = new UsagePage({
-            conversations: this._conversations,
-            onBack: () => this._showChatPage(),
-            providerConfigs: this._providerConfigs,
-        });
+        this._usagePage = null;
+        this._pluginsPage = null;
+        this._pendingPrimaryPage = 'chat';
+        this._destroyed = false;
         this._pluginClient = new CuscoPluginClient();
         this._gmailConnector = new GmailGoaConnector();
         this._mailConnector = new MailGoaConnector();
@@ -831,21 +864,6 @@ class CuscoWindow extends Adw.ApplicationWindow {
                 ]);
             },
         };
-        this._pluginsPage = new PluginsPage({
-            client: this._pluginClient,
-            getParentWindow: () => this,
-            gmailConnector: this._gmailConnector,
-            goaConnectors: this._goaConnectors,
-            mcpManager: this._mcp,
-            onBack: () => this._showChatPage(),
-            onChanged: () => {
-                this._workspace.refreshInstalledSkills();
-                this._pluginsPage?.refreshSkills();
-            },
-            onManagementChanged: (change) => this._handleProviderSettingsChanged(change),
-            onToast: (message) => this._showToast(message),
-            workspaceManager: this._workspace,
-        });
         this._composerInput = createComposerInputController(this);
         this._composerSuggestions = new ComposerSuggestions({
             workspace: this._workspace,
@@ -1006,8 +1024,9 @@ class CuscoWindow extends Adw.ApplicationWindow {
                 this._usageDisplaySourceId = 0;
             }
 
-            this._usagePage.dispose();
-            this._pluginsPage.dispose();
+            this._destroyed = true;
+            this._usagePage?.dispose();
+            this._pluginsPage?.dispose();
             this._gmailConnector.dispose();
             this._mailConnector.dispose();
 
@@ -1242,8 +1261,28 @@ class CuscoWindow extends Adw.ApplicationWindow {
     }
 
     _showUsagePage() {
-        this._ensureUsageSurface();
+        this._pendingPrimaryPage = 'usage';
         this._pluginsPage?.cancelRefresh();
+
+        if (!this._usagePage && !this._usageSurface) {
+            loadUsagePageModule().then(({ UsagePage }) => {
+                if (this._destroyed)
+                    return;
+                this._usagePage ??= new UsagePage({
+                    conversations: this._conversations,
+                    onBack: () => this._showChatPage(),
+                    providerConfigs: this._providerConfigs,
+                });
+                if (this._pendingPrimaryPage === 'usage')
+                    this._showUsagePage();
+            }).catch((error) => {
+                logError(error, 'Failed to load Usage page');
+                this._showToast?.('Failed to open Usage.');
+            });
+            return;
+        }
+
+        this._ensureUsageSurface();
 
         if (this._primaryStack?.get_visible_child_name() === 'usage')
             return;
@@ -1257,8 +1296,38 @@ class CuscoWindow extends Adw.ApplicationWindow {
     }
 
     _showPluginsPage() {
-        this._ensurePluginsSurface();
+        this._pendingPrimaryPage = 'plugins';
         this._usagePage?.cancelRefresh();
+
+        if (!this._pluginsPage && !this._pluginsSurface) {
+            loadPluginsPageModule().then(({ PluginsPage }) => {
+                if (this._destroyed)
+                    return;
+                this._pluginsPage ??= new PluginsPage({
+                    client: this._pluginClient,
+                    getParentWindow: () => this,
+                    gmailConnector: this._gmailConnector,
+                    goaConnectors: this._goaConnectors,
+                    mcpManager: this._mcp,
+                    onBack: () => this._showChatPage(),
+                    onChanged: () => {
+                        this._workspace.refreshInstalledSkills();
+                        this._pluginsPage?.refreshSkills();
+                    },
+                    onManagementChanged: (change) => this._handleProviderSettingsChanged(change),
+                    onToast: (message) => this._showToast(message),
+                    workspaceManager: this._workspace,
+                });
+                if (this._pendingPrimaryPage === 'plugins')
+                    this._showPluginsPage();
+            }).catch((error) => {
+                logError(error, 'Failed to load Plugins page');
+                this._showToast?.('Failed to open Plugins.');
+            });
+            return;
+        }
+
+        this._ensurePluginsSurface();
 
         if (this._primaryStack?.get_visible_child_name() === 'plugins')
             return;
@@ -1272,6 +1341,7 @@ class CuscoWindow extends Adw.ApplicationWindow {
     }
 
     _showChatPage() {
+        this._pendingPrimaryPage = 'chat';
         this._usagePage?.cancelRefresh();
         this._pluginsPage?.cancelRefresh();
 
@@ -1279,7 +1349,7 @@ class CuscoWindow extends Adw.ApplicationWindow {
     }
 
     _ensureUsageSurface() {
-        if (this._usageSurface)
+        if (this._usageSurface || !this._usagePage)
             return;
 
         this._usageSurface = this._usagePage.widget;
@@ -1287,7 +1357,7 @@ class CuscoWindow extends Adw.ApplicationWindow {
     }
 
     _ensurePluginsSurface() {
-        if (this._pluginsSurface)
+        if (this._pluginsSurface || !this._pluginsPage)
             return;
 
         this._pluginsSurface = this._pluginsPage.widget;
@@ -1295,11 +1365,11 @@ class CuscoWindow extends Adw.ApplicationWindow {
     }
 
     _refreshUsageDashboard() {
-        this._usagePage.refresh();
+        this._usagePage?.refresh();
     }
 
     _refreshPlugins() {
-        this._pluginsPage.refresh();
+        this._pluginsPage?.refresh();
     }
 
     _createChatSurface() {
@@ -1905,39 +1975,53 @@ class CuscoWindow extends Adw.ApplicationWindow {
     }
 
     _showSettingsDialog(options = {}) {
-        presentProviderSettingsDialog(
-            this,
-            this._providerConfigs,
-            this._appSettings,
-            this._memories,
-            this._workspace,
-            this._mcp,
-            (change) => this._handleProviderSettingsChanged(change),
-            {
-                ...options,
-                computerUse: this._computerUse,
-                hookManager: this._hooks,
-                conversation: this._conversations.activeConversation,
-                conversationManager: this._conversations,
-                onWorkingDirectoryChanged: (conversation) => {
-                    this._sessionHookContexts.delete(conversation.id);
+        loadProviderSettingsModule().then(({ presentProviderSettingsDialog }) => {
+            if (this._destroyed)
+                return;
+            presentProviderSettingsDialog(
+                this,
+                this._providerConfigs,
+                this._appSettings,
+                this._memories,
+                this._workspace,
+                this._mcp,
+                (change) => this._handleProviderSettingsChanged(change),
+                {
+                    ...options,
+                    computerUse: this._computerUse,
+                    hookManager: this._hooks,
+                    conversation: this._conversations.activeConversation,
+                    conversationManager: this._conversations,
+                    onWorkingDirectoryChanged: (conversation) => {
+                        this._sessionHookContexts.delete(conversation.id);
+                    },
+                    archivedChatCount: this._conversations.archivedConversations.length,
+                    onOpenArchivedChats: (parent, onCountChanged) => (
+                        this._showArchivedChatsWindow(parent, onCountChanged)
+                    ),
                 },
-                archivedChatCount: this._conversations.archivedConversations.length,
-                onOpenArchivedChats: (parent, onCountChanged) => (
-                    this._showArchivedChatsWindow(parent, onCountChanged)
-                ),
-            },
-        );
+            );
+        }).catch((error) => {
+            logError(error, 'Failed to load settings dialog');
+            this._showToast?.('Failed to open Settings.');
+        });
     }
 
     _showArchivedChatsWindow(parent = this, onCountChanged = () => {}) {
-        presentArchivedChatsWindow(parent, this._conversations, () => {
-            if (this._conversations.conversations.length === 0)
-                this._createConversationWithDefaults();
+        loadArchivedChatsModule().then(({ presentArchivedChatsWindow }) => {
+            if (this._destroyed)
+                return;
+            presentArchivedChatsWindow(parent, this._conversations, () => {
+                if (this._conversations.conversations.length === 0)
+                    this._createConversationWithDefaults();
 
-            this._refreshConversationList();
-            this._renderActiveConversation();
-            onCountChanged(this._conversations.archivedConversations.length);
+                this._refreshConversationList();
+                this._renderActiveConversation();
+                onCountChanged(this._conversations.archivedConversations.length);
+            });
+        }).catch((error) => {
+            logError(error, 'Failed to load archived chats window');
+            this._showToast?.('Failed to open Archived Chats.');
         });
     }
 

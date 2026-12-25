@@ -1,20 +1,43 @@
-export function estimateTokenCount(text) {
-    const normalized = String(text ?? '').trim();
+function trimmedLength(text) {
+    const str = typeof text === 'string' ? text : String(text ?? '');
+    let start = 0;
+    let end = str.length;
 
-    if (!normalized)
+    while (start < end && str.charCodeAt(start) <= 32)
+        start++;
+    if (start < end && str.charCodeAt(start) > 127 && /\s/.test(str[start]))
+        return str.trim().length;
+
+    while (end > start && str.charCodeAt(end - 1) <= 32)
+        end--;
+    if (end > start && str.charCodeAt(end - 1) > 127 && /\s/.test(str[end - 1]))
+        return str.trim().length;
+
+    return end - start;
+}
+
+export function estimateTokenCount(text) {
+    const len = trimmedLength(text);
+
+    if (len === 0)
         return 0;
 
-    return Math.max(1, Math.ceil(normalized.length / 4));
+    return Math.max(1, Math.ceil(len / 4));
 }
 
 export function estimateConversationUsage(messages) {
     const safeMessages = Array.isArray(messages) ? messages : [];
-    const characters = safeMessages.reduce((total, message) => (
-        total + String(message?.content ?? '').length
-    ), 0);
-    const tokens = safeMessages.reduce((total, message) => (
-        total + estimateTokenCount(message?.content)
-    ), 0);
+    let characters = 0;
+    let tokens = 0;
+
+    for (let i = 0; i < safeMessages.length; i++) {
+        const content = safeMessages[i]?.content;
+        const text = typeof content === 'string' ? content : String(content ?? '');
+        characters += text.length;
+        const tLen = trimmedLength(text);
+        if (tLen > 0)
+            tokens += Math.max(1, Math.ceil(tLen / 4));
+    }
 
     return {
         characters,
@@ -87,10 +110,12 @@ export function summarizeConversationStatistics(messages) {
         totalTokens: 0,
     };
 
-    for (const message of safeMessages) {
-        if (message?.role === 'user')
+    for (let i = 0; i < safeMessages.length; i++) {
+        const message = safeMessages[i];
+        const role = message?.role;
+        if (role === 'user')
             statistics.userMessages += 1;
-        else if (message?.role === 'assistant')
+        else if (role === 'assistant')
             statistics.assistantMessages += 1;
 
         if (message?.toolCall) {
@@ -100,14 +125,15 @@ export function summarizeConversationStatistics(messages) {
                 statistics.toolResults += 1;
         }
 
-        if (!message?.usage)
+        const usage = message?.usage;
+        if (!usage)
             continue;
 
-        const usage = summarizeTokenUsage(message.usage);
-        statistics.inputTokens += usage.inputTokens;
-        statistics.cachedInputTokens += usage.cachedInputTokens;
-        statistics.outputTokens += usage.outputTokens;
-        statistics.totalTokens += usage.totalTokens;
+        const parsed = summarizeTokenUsage(usage);
+        statistics.inputTokens += parsed.inputTokens;
+        statistics.cachedInputTokens += parsed.cachedInputTokens;
+        statistics.outputTokens += parsed.outputTokens;
+        statistics.totalTokens += parsed.totalTokens;
     }
 
     statistics.cachedInputTokens = Math.min(
@@ -136,15 +162,6 @@ function localDayKey(timestamp) {
     ].join('-');
 }
 
-function usageIdentity(conversation, message) {
-    return {
-        providerId: String(message?.usage?.providerId ?? conversation?.providerId ?? '').trim()
-            || 'unknown',
-        modelId: String(message?.usage?.modelId ?? conversation?.modelId ?? '').trim()
-            || 'unknown',
-    };
-}
-
 export function summarizeUsageDashboard(conversations, options = {}) {
     const dashboard = createUsageDashboardAccumulator(options);
     for (const conversation of Array.isArray(conversations) ? conversations : [])
@@ -158,23 +175,30 @@ export function createUsageDashboardAccumulator(options = {}) {
     const today = localDayTimestamp(options.now ?? new Date()) ?? localDayTimestamp(new Date());
     const startDate = new Date(today);
     startDate.setDate(startDate.getDate() - (days - 1));
-    const daily = Array.from({ length: days }, (_value, index) => {
-        const date = new Date(startDate);
-        date.setDate(date.getDate() + index);
+    // Precompute exact local midnight boundaries (handling DST transitions)
+    // so per-message day lookup avoids allocating Date objects or strings.
+    const dayStarts = new Float64Array(days + 1);
+    const daily = new Array(days);
+    for (let index = 0; index <= days; index++) {
+        const date = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + index);
+        const ts = date.getTime();
+        dayStarts[index] = ts;
+        if (index < days) {
+            daily[index] = {
+                date: localDayKey(ts),
+                totalTokens: 0,
+            };
+        }
+    }
 
-        return {
-            date: localDayKey(date.getTime()),
-            totalTokens: 0,
-        };
-    });
-    const start = startDate.getTime();
-    const dailyByDate = new Map(daily.map((entry) => [entry.date, entry]));
+    const rangeStart = dayStarts[0];
+    const rangeEnd = dayStarts[days];
     const breakdownByIdentity = new Map();
     const conversationIds = new Set();
     const summary = {
         days,
         startDate: daily[0].date,
-        endDate: daily.at(-1).date,
+        endDate: daily[days - 1].date,
         inputTokens: 0,
         cachedInputTokens: 0,
         outputTokens: 0,
@@ -191,29 +215,96 @@ export function createUsageDashboardAccumulator(options = {}) {
     };
 
     function add(conversation, messages) {
-        for (const message of Array.isArray(messages) ? messages : []) {
-            const messageDay = localDayTimestamp(
-                message?.usage?.createdAt
-                ?? message?.createdAt
-                ?? conversation?.updatedAt,
-            );
+        if (!Array.isArray(messages) || messages.length === 0)
+            return;
 
-            if (messageDay === null || messageDay < start || messageDay > today)
+        const convId = String(conversation?.id ?? '');
+        const convProviderId = String(conversation?.providerId ?? '').trim() || 'unknown';
+        const convModelId = String(conversation?.modelId ?? '').trim() || 'unknown';
+        const convUpdatedRaw = conversation?.updatedAt;
+        let convUpdatedMs = NaN;
+        let convUpdatedParsed = false;
+        let lastRawTs = null;
+        let lastDayIndex = -1;
+
+        for (let i = 0; i < messages.length; i++) {
+            const message = messages[i];
+            const usage = message?.usage;
+            const rawTs = usage?.createdAt ?? message?.createdAt ?? convUpdatedRaw;
+
+            let dayIndex;
+            if (rawTs === lastRawTs && lastRawTs !== null) {
+                dayIndex = lastDayIndex;
+            } else {
+                let ms;
+                if (rawTs instanceof Date) {
+                    ms = rawTs.getTime();
+                } else if (typeof rawTs === 'number') {
+                    ms = rawTs;
+                } else if (rawTs === convUpdatedRaw && convUpdatedParsed) {
+                    ms = convUpdatedMs;
+                } else {
+                    ms = Date.parse(rawTs);
+                    if (rawTs === convUpdatedRaw) {
+                        convUpdatedMs = ms;
+                        convUpdatedParsed = true;
+                    }
+                }
+
+                if (!Number.isFinite(ms) || ms < rangeStart || ms >= rangeEnd) {
+                    lastRawTs = rawTs;
+                    lastDayIndex = -1;
+                    continue;
+                }
+
+                dayIndex = Math.floor((ms - rangeStart) / 86_400_000);
+                if (dayIndex >= days)
+                    dayIndex = days - 1;
+                while (dayIndex > 0 && ms < dayStarts[dayIndex])
+                    dayIndex--;
+                while (dayIndex + 1 < days && ms >= dayStarts[dayIndex + 1])
+                    dayIndex++;
+
+                lastRawTs = rawTs;
+                lastDayIndex = dayIndex;
+            }
+
+            if (dayIndex < 0)
                 continue;
 
             summary.totalMessages += 1;
-            conversationIds.add(String(conversation?.id ?? ''));
+            conversationIds.add(convId);
 
-            if (message?.role === 'assistant')
+            const isAssistant = message?.role === 'assistant';
+            if (isAssistant)
                 summary.assistantMessages += 1;
 
-            if (!message?.usage)
+            if (!usage)
                 continue;
 
-            const statistics = summarizeTokenUsage(message.usage);
-            const date = localDayKey(messageDay);
-            const dailyEntry = dailyByDate.get(date);
-            const { providerId, modelId } = usageIdentity(conversation, message);
+            const rawInput = tokenCount(usage.inputTokens);
+            const hasSeparateCache = Number.isFinite(usage.cacheCreationInputTokens)
+                || Number.isFinite(usage.cacheReadInputTokens);
+            let inputTokens;
+            let cachedInputTokens;
+            if (hasSeparateCache) {
+                const cacheCreation = tokenCount(usage.cacheCreationInputTokens);
+                const cacheRead = tokenCount(usage.cacheReadInputTokens);
+                inputTokens = rawInput + cacheCreation + cacheRead;
+                cachedInputTokens = Math.min(inputTokens, cacheRead);
+            } else {
+                inputTokens = rawInput;
+                cachedInputTokens = Math.min(inputTokens, tokenCount(usage.cachedInputTokens));
+            }
+            const outputTokens = tokenCount(usage.outputTokens);
+            const totalTokens = Math.max(inputTokens + outputTokens, tokenCount(usage.totalTokens));
+
+            const providerId = usage.providerId
+                ? (String(usage.providerId).trim() || 'unknown')
+                : convProviderId;
+            const modelId = usage.modelId
+                ? (String(usage.modelId).trim() || 'unknown')
+                : convModelId;
             const identityKey = `${providerId}\u0000${modelId}`;
             let breakdownEntry = breakdownByIdentity.get(identityKey);
 
@@ -228,18 +319,19 @@ export function createUsageDashboardAccumulator(options = {}) {
                 breakdownByIdentity.set(identityKey, breakdownEntry);
             }
 
-            if (message?.role === 'assistant')
+            if (isAssistant)
                 summary.reportedMessages += 1;
-            summary.estimatedMessages += message.usage.estimated ? 1 : 0;
+            if (usage.estimated)
+                summary.estimatedMessages += 1;
 
-            summary.inputTokens += statistics.inputTokens;
-            summary.cachedInputTokens += statistics.cachedInputTokens;
-            summary.outputTokens += statistics.outputTokens;
-            summary.totalTokens += statistics.totalTokens;
-            dailyEntry.totalTokens += statistics.totalTokens;
-            breakdownEntry.inputTokens += statistics.inputTokens;
-            breakdownEntry.outputTokens += statistics.outputTokens;
-            breakdownEntry.totalTokens += statistics.totalTokens;
+            summary.inputTokens += inputTokens;
+            summary.cachedInputTokens += cachedInputTokens;
+            summary.outputTokens += outputTokens;
+            summary.totalTokens += totalTokens;
+            daily[dayIndex].totalTokens += totalTokens;
+            breakdownEntry.inputTokens += inputTokens;
+            breakdownEntry.outputTokens += outputTokens;
+            breakdownEntry.totalTokens += totalTokens;
         }
     }
 

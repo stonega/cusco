@@ -1,4 +1,5 @@
 import { typeset } from './mathjax.js';
+import { registerMathRenderer } from './rendererRegistry.js';
 
 const cache = new Map();
 const MAX_CACHE_ENTRIES = 128;
@@ -32,3 +33,5 @@ export function renderMath(source, display = false) {
     cache.set(key, result);
     return result;
 }
+
+registerMathRenderer(renderMath);

@@ -26,6 +26,8 @@ const MAX_ANIMATED_BATCH_UNITS = 8;
 const MIN_ANIMATED_BATCH_UNITS = 4;
 const CJK_OR_THAI_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
 const WHITESPACE_RE = /^\s+$/u;
+const TRAILING_WHITESPACE_RE = /\s$/u;
+const FALLBACK_WORD_RE = /[\p{L}\p{N}\p{M}]+(?:['’][\p{L}\p{N}\p{M}]+)*|[^\p{L}\p{N}\p{M}\s]+|\s+/gu;
 const HAS_SEGMENTER = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function';
 const WORD_SEGMENTER = HAS_SEGMENTER
     ? new Intl.Segmenter(undefined, { granularity: 'word' })
@@ -70,28 +72,82 @@ export function normalizeStreamAnimationStyle(value) {
         : DEFAULT_STREAM_ANIMATION_STYLE;
 }
 
+function isSimpleAsciiSegment(segment) {
+    const len = segment.length;
+    if (len === 0)
+        return 0;
+
+    const first = segment.charCodeAt(0);
+    if (first === 32 || first === 9 || first === 10 || first === 13) {
+        for (let i = 1; i < len; i++) {
+            const c = segment.charCodeAt(i);
+            if (c !== 32 && c !== 9 && c !== 10 && c !== 13)
+                return 0;
+        }
+        return 2; // pure ASCII whitespace
+    }
+
+    if ((first >= 65 && first <= 90) || (first >= 97 && first <= 122)
+        || (first >= 48 && first <= 57)) {
+        for (let i = 1; i < len; i++) {
+            const c = segment.charCodeAt(i);
+            if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)))
+                return 0;
+        }
+        return 1; // pure ASCII alphanumeric word
+    }
+
+    return 0;
+}
+
+function isPureAscii(text) {
+    for (let i = 0; i < text.length; i++) {
+        if (text.charCodeAt(i) >= 128)
+            return false;
+    }
+    return true;
+}
+
 function splitScriptSensitiveSegment(segment, graphemeSegmenter) {
-    if (!CJK_OR_THAI_RE.test(segment))
+    if (isPureAscii(segment) || !CJK_OR_THAI_RE.test(segment))
         return [segment];
 
     if (!graphemeSegmenter)
         return Array.from(segment);
 
-    return Array.from(graphemeSegmenter.segment(segment), (entry) => entry.segment);
+    const out = [];
+    for (const entry of graphemeSegmenter.segment(segment))
+        out.push(entry.segment);
+    return out;
 }
 
 function fallbackWordSegments(text) {
-    return text.match(
-        /[\p{L}\p{N}\p{M}]+(?:['’][\p{L}\p{N}\p{M}]+)*|[^\p{L}\p{N}\p{M}\s]+|\s+/gu,
-    ) ?? [];
+    return text.match(FALLBACK_WORD_RE) ?? [];
 }
 
 function mergeMarkdownSyntaxUnits(units) {
+    const len = units.length;
+    if (len < 2)
+        return units;
+
+    let needsMerge = false;
+    for (let index = 0; index < len - 1; index++) {
+        const unit = units[index];
+        if ((unit === '*' && units[index + 1].charCodeAt(0) === 42)
+            || (unit === ']' && units[index + 1] === '(')) {
+            needsMerge = true;
+            break;
+        }
+    }
+
+    if (!needsMerge)
+        return units;
+
     const merged = [];
 
-    for (let index = 0; index < units.length; index++) {
+    for (let index = 0; index < len; index++) {
         const unit = units[index];
-        const next = units[index + 1] ?? '';
+        const next = index + 1 < len ? units[index + 1] : '';
 
         if (unit === '*' && next.startsWith('*')) {
             merged.push(`${unit}${next}`);
@@ -108,7 +164,7 @@ function mergeMarkdownSyntaxUnits(units) {
 }
 
 export function streamRevealUnits(value, options = {}) {
-    const text = String(value ?? '');
+    const text = typeof value === 'string' ? value : String(value ?? '');
 
     if (!text)
         return [];
@@ -120,30 +176,70 @@ export function streamRevealUnits(value, options = {}) {
         ? GRAPHEME_SEGMENTER
         : options.graphemeSegmenter;
 
-    const rawUnits = [];
-
-    const coarseSegments = wordSegmenter
-        ? Array.from(wordSegmenter.segment(text), (entry) => entry.segment)
-        : fallbackWordSegments(text);
-
-    for (const coarseSegment of coarseSegments) {
-        for (const segment of fallbackWordSegments(coarseSegment))
-            rawUnits.push(...splitScriptSensitiveSegment(segment, graphemeSegmenter));
-    }
-
     const units = [];
     let leadingWhitespace = '';
 
-    for (const unit of rawUnits) {
-        if (WHITESPACE_RE.test(unit)) {
+    const pushRawUnit = (unit, isWhitespace) => {
+        if (isWhitespace) {
             if (units.length > 0)
                 units[units.length - 1] += unit;
             else
                 leadingWhitespace += unit;
-        } else {
+        } else if (leadingWhitespace) {
             units.push(`${leadingWhitespace}${unit}`);
             leadingWhitespace = '';
+        } else {
+            units.push(unit);
         }
+    };
+
+    const processCoarseSegment = (coarseSegment) => {
+        const asciiKind = isSimpleAsciiSegment(coarseSegment);
+        if (asciiKind === 1) {
+            pushRawUnit(coarseSegment, false);
+            return;
+        }
+        if (asciiKind === 2) {
+            pushRawUnit(coarseSegment, true);
+            return;
+        }
+
+        const subSegments = fallbackWordSegments(coarseSegment);
+        for (let i = 0; i < subSegments.length; i++) {
+            const segment = subSegments[i];
+            const subAsciiKind = isSimpleAsciiSegment(segment);
+            if (subAsciiKind === 1) {
+                pushRawUnit(segment, false);
+                continue;
+            }
+            if (subAsciiKind === 2) {
+                pushRawUnit(segment, true);
+                continue;
+            }
+            if (WHITESPACE_RE.test(segment)) {
+                pushRawUnit(segment, true);
+                continue;
+            }
+
+            if (isPureAscii(segment) || !CJK_OR_THAI_RE.test(segment)) {
+                pushRawUnit(segment, false);
+            } else if (!graphemeSegmenter) {
+                for (const ch of segment)
+                    pushRawUnit(ch, false);
+            } else {
+                for (const g of graphemeSegmenter.segment(segment))
+                    pushRawUnit(g.segment, false);
+            }
+        }
+    };
+
+    if (wordSegmenter) {
+        for (const entry of wordSegmenter.segment(text))
+            processCoarseSegment(entry.segment);
+    } else {
+        const coarseSegments = fallbackWordSegments(text);
+        for (let i = 0; i < coarseSegments.length; i++)
+            processCoarseSegment(coarseSegments[i]);
     }
 
     if (leadingWhitespace)
@@ -152,12 +248,13 @@ export function streamRevealUnits(value, options = {}) {
     return mergeMarkdownSyntaxUnits(units);
 }
 
-function safeUnitCount(units, finishing, allowPartial) {
-    if (finishing || allowPartial || units.length === 0)
-        return units.length;
+function safeUnitCount(units, cursor, finishing, allowPartial) {
+    const remaining = units.length - cursor;
+    if (finishing || allowPartial || remaining === 0)
+        return remaining;
 
-    const lastUnit = units.at(-1) ?? '';
-    return /\s$/u.test(lastUnit) ? units.length : Math.max(0, units.length - 1);
+    const lastUnit = units[units.length - 1] ?? '';
+    return TRAILING_WHITESPACE_RE.test(lastUnit) ? remaining : Math.max(0, remaining - 1);
 }
 
 export class StreamingTextSmoother {
@@ -199,6 +296,10 @@ export class StreamingTextSmoother {
         const initialText = String(options.initialText ?? '');
         this._target = initialText.trim() ? initialText : '';
         this._visible = this._target;
+        this._pendingUnits = [];
+        this._pendingUnitCursor = 0;
+        this._pendingUnitsTargetLen = this._target.length;
+        this._pendingUnitsVisibleLen = this._visible.length;
         this._tickSourceId = 0;
         this._idleSourceId = 0;
         this._finishing = false;
@@ -226,6 +327,51 @@ export class StreamingTextSmoother {
         return this._target.slice(this._visible.length);
     }
 
+    _invalidatePendingUnits() {
+        this._pendingUnits = [];
+        this._pendingUnitCursor = 0;
+        this._pendingUnitsTargetLen = -1;
+        this._pendingUnitsVisibleLen = -1;
+    }
+
+    _ensurePendingUnits() {
+        if (this._pendingUnitsVisibleLen === this._visible.length
+            && this._pendingUnitsTargetLen === this._target.length) {
+            return;
+        }
+
+        // Fast incremental append when _visible hasn't diverged and _target only grew.
+        if (this._pendingUnitsVisibleLen === this._visible.length
+            && this._pendingUnitsTargetLen >= this._visible.length
+            && this._pendingUnitsTargetLen < this._target.length) {
+            const delta = this._target.slice(this._pendingUnitsTargetLen);
+            // Re-segment from the last whitespace-terminated boundary so word,
+            // whitespace attachment, and markdown syntax merges stay exact.
+            let boundary = this._pendingUnits.length;
+            let popped = '';
+            while (boundary > this._pendingUnitCursor) {
+                const candidate = this._pendingUnits[boundary - 1];
+                if (TRAILING_WHITESPACE_RE.test(candidate)
+                    && (popped.length > 0 || !/^\s/u.test(delta))) {
+                    break;
+                }
+                boundary--;
+                popped = candidate + popped;
+            }
+            this._pendingUnits.length = boundary;
+            const appended = streamRevealUnits(popped + delta);
+            for (let i = 0; i < appended.length; i++)
+                this._pendingUnits.push(appended[i]);
+            this._pendingUnitsTargetLen = this._target.length;
+            return;
+        }
+
+        this._pendingUnits = streamRevealUnits(this._target.slice(this._visible.length));
+        this._pendingUnitCursor = 0;
+        this._pendingUnitsVisibleLen = this._visible.length;
+        this._pendingUnitsTargetLen = this._target.length;
+    }
+
     push(nextText) {
         if (this._disposed)
             return this._visible;
@@ -244,9 +390,14 @@ export class StreamingTextSmoother {
             this._resetAdaptiveState({ clearArrivalRate: true });
             this._target = normalized;
             this._visible = normalized.slice(0, sharedLength);
-            const firstUnit = streamRevealUnits(normalized.slice(sharedLength))[0] ?? '';
+            this._invalidatePendingUnits();
+            this._ensurePendingUnits();
+            const firstUnit = this._pendingUnitCursor < this._pendingUnits.length
+                ? this._pendingUnits[this._pendingUnitCursor++]
+                : '';
 
             this._visible += firstUnit;
+            this._pendingUnitsVisibleLen = this._visible.length;
             this._onUpdate(this._visible, {
                 addedText: this._visible.startsWith(previous)
                     ? this._visible.slice(previous.length)
@@ -258,6 +409,8 @@ export class StreamingTextSmoother {
                 revealUnitCount: firstUnit ? 1 : 0,
             });
         } else {
+            if (!normalized.startsWith(this._target))
+                this._invalidatePendingUnits();
             this._target = normalized;
         }
 
@@ -334,23 +487,33 @@ export class StreamingTextSmoother {
 
         this._cancelSources();
         const previous = this._visible;
+        const isExtension = this._target.startsWith(previous);
+        let revealUnitCount = 0;
+        if (previous !== this._target) {
+            if (isExtension) {
+                this._ensurePendingUnits();
+                revealUnitCount = this._pendingUnits.length - this._pendingUnitCursor;
+            } else {
+                revealUnitCount = streamRevealUnits(this._target).length;
+            }
+        }
         this._visible = this._target;
+        this._pendingUnits = [];
+        this._pendingUnitCursor = 0;
+        this._pendingUnitsVisibleLen = this._visible.length;
+        this._pendingUnitsTargetLen = this._target.length;
 
         if (previous !== this._visible) {
             this._onUpdate(this._visible, {
-                addedText: this._visible.startsWith(previous)
+                addedText: isExtension
                     ? this._visible.slice(previous.length)
                     : this._visible,
                 previousText: previous,
-                replace: options.replace === true || !this._visible.startsWith(previous),
+                replace: options.replace === true || !isExtension,
                 animate: false,
                 animationPressure: 1,
                 maximumAnimatedUnits: 0,
-                revealUnitCount: streamRevealUnits(
-                    this._visible.startsWith(previous)
-                        ? this._visible.slice(previous.length)
-                        : this._visible,
-                ).length,
+                revealUnitCount,
             });
         }
 
@@ -405,9 +568,13 @@ export class StreamingTextSmoother {
             return false;
 
         const now = options.now ?? this._currentTime();
-        const remainder = this._target.slice(this._visible.length);
-        const units = streamRevealUnits(remainder);
-        const availableCount = safeUnitCount(units, this._finishing, options.allowPartial === true);
+        this._ensurePendingUnits();
+        const availableCount = safeUnitCount(
+            this._pendingUnits,
+            this._pendingUnitCursor,
+            this._finishing,
+            options.allowPartial === true,
+        );
 
         if (options.adaptive)
             this._sampleArrivalRate(availableCount, now);
@@ -427,9 +594,24 @@ export class StreamingTextSmoother {
         let revealCount = options.maximumUnits ?? revealPlan.revealCount;
 
         revealCount = Math.min(availableCount, revealCount);
-        const addedText = units.slice(0, revealCount).join('');
+        const start = this._pendingUnitCursor;
+        const end = start + revealCount;
+        let addedText = '';
+        if (revealCount === 1) {
+            addedText = this._pendingUnits[start];
+        } else {
+            addedText = this._pendingUnits.slice(start, end).join('');
+        }
+        this._pendingUnitCursor = end;
+        if (this._pendingUnitCursor >= 64
+            && this._pendingUnitCursor * 2 >= this._pendingUnits.length) {
+            this._pendingUnits = this._pendingUnits.slice(this._pendingUnitCursor);
+            this._pendingUnitCursor = 0;
+        }
+
         const previous = this._visible;
         this._visible += addedText;
+        this._pendingUnitsVisibleLen = this._visible.length;
         this._onUpdate(this._visible, {
             addedText,
             previousText: previous,

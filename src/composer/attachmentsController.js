@@ -3,8 +3,16 @@ import GLib from 'gi://GLib?version=2.0';
 import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango?version=1.0';
 
-import { presentImageViewer } from '../imageEditor/window.js';
 import { setLoadedPicturePaintable } from '../chat/messageView.js';
+
+let imageViewerModulePromise = null;
+function loadImageViewerModule() {
+    imageViewerModulePromise ??= import('../imageEditor/window.js').catch((error) => {
+        imageViewerModulePromise = null;
+        throw error;
+    });
+    return imageViewerModulePromise;
+}
 import {
     createFileAttachment,
     createPastedTextAttachment,
@@ -127,7 +135,7 @@ export class ComposerAttachments {
             return null;
         }
 
-        try {
+        return loadImageViewerModule().then(({ presentImageViewer }) => {
             const viewer = presentImageViewer({
                 parent: this._getParentWindow(),
                 image: {
@@ -146,11 +154,11 @@ export class ComposerAttachments {
                     this._imageViewer = null;
             });
             return viewer;
-        } catch (error) {
+        }).catch((error) => {
             logError(error, `Failed to open image viewer: ${path}`);
             this._showToast('The image could not be opened.');
             return null;
-        }
+        });
     }
 
     attachEditedImage(path, attachmentToReplace = null) {

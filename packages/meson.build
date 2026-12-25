@@ -98,6 +98,7 @@ markdown_pango_package_sources = files(
 install_data(
   'nativeMath/label.js',
   'nativeMath/render.js',
+  'nativeMath/rendererRegistry.js',
   'nativeMath/mathjax.js',
   'nativeMath/LICENSE.mathjax',
   'nativeMath/README.md',

@@ -294,11 +294,7 @@ export class ConversationSidebar {
     }
 
     _conversationRowFingerprint(conversation) {
-        return JSON.stringify([
-            conversation?.title ?? '',
-            conversation?.updatedAt ?? conversation?.createdAt ?? '',
-            this._isConversationBusy(conversation?.id),
-        ]);
+        return `${conversation?.title ?? ''}\u0000${conversation?.updatedAt ?? conversation?.createdAt ?? ''}\u0000${this._isConversationBusy(conversation?.id) ? '1' : '0'}`;
     }
 
     refresh({ resetPage = false } = {}) {

@@ -51,7 +51,7 @@ const ARTIFACT_PREVIEW_WIDTH = 360;
 const ARTIFACT_PREVIEW_HEIGHT = 240;
 const ARTIFACT_TEXTURE_INTERVAL_MS = 16;
 const MAX_CACHED_ARTIFACT_PREVIEWS = 24;
-const UTF8_ENCODER = new TextEncoder();
+const UTF8_DECODER = new TextDecoder();
 const PENDING_SYNTAX_HIGHLIGHTS = [];
 const ARTIFACT_PREVIEW_CACHE = new Map();
 const PENDING_ARTIFACT_PREVIEW_LOADS = new Map();
@@ -256,13 +256,48 @@ function insertReferenceAttribute(attributes, attribute, startIndex, endIndex) {
     attributes.insert(attribute);
 }
 
+function utf8ByteLength(text, start = 0, end = text.length) {
+    let bytes = 0;
+
+    for (let i = start; i < end; i++) {
+        const code = text.charCodeAt(i);
+        if (code < 0x80) {
+            bytes += 1;
+        } else if (code < 0x800) {
+            bytes += 2;
+        } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < end) {
+            const next = text.charCodeAt(i + 1);
+            if (next >= 0xdc00 && next <= 0xdfff) {
+                bytes += 4;
+                i++;
+            } else {
+                bytes += 3;
+            }
+        } else {
+            bytes += 3;
+        }
+    }
+
+    return bytes;
+}
+
 export function applyReferenceTextStyles(label, references = [], styles = {}) {
+    if (!Array.isArray(references) || references.length === 0) {
+        if (label?.setReferenceAttributes) {
+            label.setReferenceAttributes(null);
+        } else if (label?._hasReferenceAttributes) {
+            label.set_attributes?.(null);
+            label._hasReferenceAttributes = false;
+        }
+        return;
+    }
+
     const text = String(label?.get_text?.() ?? '');
     const attributes = new Pango.AttrList();
     const seenReferences = new Set();
     let hasAttributes = false;
 
-    for (const reference of Array.isArray(references) ? references : []) {
+    for (const reference of references) {
         const kind = String(reference?.kind ?? '');
         const token = String(reference?.insertText ?? '');
         const style = styles?.[kind];
@@ -274,11 +309,17 @@ export function applyReferenceTextStyles(label, references = [], styles = {}) {
         seenReferences.add(referenceKey);
         const foreground = pangoColorComponents(style.foreground);
         const background = pangoColorComponents(style.background);
+        const tokenBytes = utf8ByteLength(token);
         let index = text.indexOf(token);
+        let scannedCharIndex = 0;
+        let scannedByteOffset = 0;
 
         while (index >= 0) {
-            const startIndex = UTF8_ENCODER.encode(text.slice(0, index)).length;
-            const endIndex = startIndex + UTF8_ENCODER.encode(token).length;
+            scannedByteOffset += utf8ByteLength(text, scannedCharIndex, index);
+            const startIndex = scannedByteOffset;
+            const endIndex = startIndex + tokenBytes;
+            scannedCharIndex = index + token.length;
+            scannedByteOffset = endIndex;
 
             if (foreground) {
                 insertReferenceAttribute(
@@ -305,14 +346,17 @@ export function applyReferenceTextStyles(label, references = [], styles = {}) {
                 endIndex,
             );
             hasAttributes = true;
-            index = text.indexOf(token, index + token.length);
+            index = text.indexOf(token, scannedCharIndex);
         }
     }
 
-    if (label?.setReferenceAttributes)
+    if (label?.setReferenceAttributes) {
         label.setReferenceAttributes(hasAttributes ? attributes : null);
-    else
+    } else if (hasAttributes || label?._hasReferenceAttributes) {
         label?.set_attributes?.(hasAttributes ? attributes : null);
+        if (label)
+            label._hasReferenceAttributes = hasAttributes;
+    }
 }
 
 function getLanguage(languageId) {
@@ -447,7 +491,7 @@ function artifactSourceText(artifact, fallback = '') {
 
     try {
         const [, contents] = GLib.file_get_contents(artifact.path);
-        return new TextDecoder().decode(contents);
+        return UTF8_DECODER.decode(contents);
     } catch (error) {
         logError(error, `Failed to read artifact source: ${artifact.path}`);
         return String(fallback ?? '');

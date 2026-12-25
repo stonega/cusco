@@ -18,6 +18,31 @@ const TEXT_CLIPBOARD_MIME_TYPES = [
     'text/plain',
     'text/plain;charset=utf-8',
 ];
+const MARKUP_SPECIAL_RE = /[&<>"'\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/;
+const MARKUP_CONTROL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/;
+const MARKUP_ENTITY_RE = /[&<>"']/g;
+const MARKUP_ENTITIES = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&apos;',
+};
+const SHORT_DATE_FORMATTER = new Intl.DateTimeFormat(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+});
+const FORMATTED_DATE_CACHE = new Map();
+const MAX_FORMATTED_DATE_CACHE = 512;
+
+function escapePangoMarkup(text) {
+    if (!text || !MARKUP_SPECIAL_RE.test(text))
+        return text;
+    if (MARKUP_CONTROL_RE.test(text))
+        return GLib.markup_escape_text(text, -1);
+    return text.replace(MARKUP_ENTITY_RE, (ch) => MARKUP_ENTITIES[ch]);
+}
 
 export function shouldAutoSendQueuedMessages({
     cancelled = false,
@@ -87,7 +112,11 @@ export function buildShimmerMarkup(text, phase = 0) {
     const normalizedPhase = ((Math.floor(Number(phase) || 0) % cycleLength) + cycleLength) % cycleLength;
     const highlightPosition = normalizedPhase - SHIMMER_EDGE_PADDING;
 
-    return characters.map((character, index) => {
+    const parts = [];
+    let currentAlpha = -1;
+    let run = '';
+
+    for (let index = 0; index < characters.length; index++) {
         const distance = Math.abs(index - highlightPosition);
         let alpha = 68;
 
@@ -98,8 +127,20 @@ export function buildShimmerMarkup(text, phase = 0) {
         else if (distance < 2.5)
             alpha = 78;
 
-        return `<span alpha="${alpha}%">${GLib.markup_escape_text(character, -1)}</span>`;
-    }).join('');
+        if (alpha === currentAlpha) {
+            run += characters[index];
+        } else {
+            if (run)
+                parts.push(`<span alpha="${currentAlpha}%">${escapePangoMarkup(run)}</span>`);
+            currentAlpha = alpha;
+            run = characters[index];
+        }
+    }
+
+    if (run)
+        parts.push(`<span alpha="${currentAlpha}%">${escapePangoMarkup(run)}</span>`);
+
+    return parts.join('');
 }
 
 export function formatConversationUpdatedAt(updatedAt, currentTime = new Date()) {
@@ -107,20 +148,26 @@ export function formatConversationUpdatedAt(updatedAt, currentTime = new Date())
         return '';
 
     const updatedDate = updatedAt instanceof Date ? updatedAt : new Date(updatedAt);
-    const currentDate = currentTime instanceof Date ? currentTime : new Date(currentTime);
+    const updatedMs = updatedDate.getTime();
 
-    if (Number.isNaN(updatedDate.getTime()))
+    if (Number.isNaN(updatedMs))
         return '';
 
-    const isToday = !Number.isNaN(currentDate.getTime())
-        && updatedDate.getFullYear() === currentDate.getFullYear()
-        && updatedDate.getMonth() === currentDate.getMonth()
-        && updatedDate.getDate() === currentDate.getDate();
+    const currentDate = currentTime instanceof Date ? currentTime : new Date(currentTime);
+    const currentMs = currentDate.getTime();
+    const updatedYear = updatedDate.getFullYear();
+    const updatedMonth = updatedDate.getMonth();
+    const updatedDay = updatedDate.getDate();
+
+    const isToday = !Number.isNaN(currentMs)
+        && updatedYear === currentDate.getFullYear()
+        && updatedMonth === currentDate.getMonth()
+        && updatedDay === currentDate.getDate();
 
     if (isToday) {
         const elapsedMinutes = Math.max(
             0,
-            Math.floor((currentDate.getTime() - updatedDate.getTime()) / 60000),
+            Math.floor((currentMs - updatedMs) / 60000),
         );
 
         if (elapsedMinutes < 1)
@@ -133,11 +180,15 @@ export function formatConversationUpdatedAt(updatedAt, currentTime = new Date())
         return `${elapsedHours} ${elapsedHours === 1 ? 'hour' : 'hours'} ago`;
     }
 
-    return updatedDate.toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-    });
+    const dayKey = (updatedYear * 10000) + (updatedMonth * 100) + updatedDay;
+    let formatted = FORMATTED_DATE_CACHE.get(dayKey);
+    if (formatted === undefined) {
+        formatted = SHORT_DATE_FORMATTER.format(updatedDate);
+        if (FORMATTED_DATE_CACHE.size >= MAX_FORMATTED_DATE_CACHE)
+            FORMATTED_DATE_CACHE.delete(FORMATTED_DATE_CACHE.keys().next().value);
+        FORMATTED_DATE_CACHE.set(dayKey, formatted);
+    }
+    return formatted;
 }
 
 function getMessageReasoningContent(message) {
