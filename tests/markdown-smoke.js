@@ -22,6 +22,28 @@ if (blocks.length !== 2)
 if (blocks[1].type !== 'code' || blocks[1].language !== 'js')
     throw new Error('Fenced code block was not parsed');
 
+const listBlocks = parseMarkdownBlocks([
+    '- `agy models`：',
+    '  ```text',
+    '  model-a    Model A',
+    '  model-b    Model B',
+    '  ```',
+    '- 恢复备份：',
+    '  ```bash',
+    '  if test -f backup; then',
+    '    cp backup config',
+    '  fi',
+    '  ```',
+    '- Done',
+].join('\n'));
+
+if (listBlocks.map(block => block.type).join(',') !== 'markdown,code,markdown,code,markdown'
+    || listBlocks[1].language !== 'text' || listBlocks[1].content !== 'model-a    Model A\nmodel-b    Model B'
+    || listBlocks[3].language !== 'bash' || listBlocks[3].content !== 'if test -f backup; then\n  cp backup config\nfi'
+    || listBlocks[4].content !== '- Done') {
+    throw new Error(`List code fences lost their boundaries or indentation: ${JSON.stringify(listBlocks)}`);
+}
+
 const tableBlocks = parseMarkdownBlocks([
     'System details:',
     '',
@@ -183,5 +205,14 @@ const unfinishedFence = '```js\nconst answer = 42;';
 
 if (stabilizeStreamingMarkdown(unfinishedFence) !== unfinishedFence)
     throw new Error('Streaming markdown changed an unfinished fenced code block');
+
+const streamingList = '1. Example\n   ```js\n   const values = [\n     1,';
+const partialCode = parseMarkdownBlocks(stabilizeStreamingMarkdown(streamingList))[1];
+if (partialCode?.type !== 'code' || partialCode.content !== 'const values = [\n  1,')
+    throw new Error('Streaming markdown changed the contents of an indented code block');
+
+const afterList = streamingList + '\n   ```\n**after';
+if (stabilizeStreamingMarkdown(afterList) !== afterList + '**')
+    throw new Error('Streaming markdown did not resume after an indented code block');
 
 print('Cusco markdown smoke passed');

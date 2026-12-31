@@ -15,6 +15,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Move the Grok default chat model to Grok 4.7 (`grok-4.7`), align Grok 4.5's context window to 500K tokens, and add aliases for `-latest` and retired Grok model slugs.
 
+### Fixed
+
+- Render indented Markdown code blocks in lists with their language label and copy button, including while replies stream.
+
 ## [0.5.58] - 2026-12-25
 
 ### Added

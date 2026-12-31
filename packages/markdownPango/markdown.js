@@ -239,12 +239,20 @@ function normalizeLinkTarget(target) {
     }
 }
 
-function matchOpeningFence(line) {
-    if (!line || line.charCodeAt(0) !== 96 || line.length < 3)
+function leadingSpaces(source, start, limit) {
+    let count = 0;
+    while (count < limit && source.charCodeAt(start + count) === 32)
+        count++;
+    return count;
+}
+
+function matchOpeningFence(source, start = 0, end = source.length) {
+    const indent = leadingSpaces(source, start, 3);
+    if (!source.startsWith('```', start + indent))
         return null;
-    if (line.charCodeAt(1) !== 96 || line.charCodeAt(2) !== 96)
-        return null;
-    return OPENING_FENCE_RE.exec(line);
+
+    const match = OPENING_FENCE_RE.exec(source.slice(start + indent, end));
+    return match && { indent, language: match[1] };
 }
 
 export function parseMarkdownBlocks(markdown, options = {}) {
@@ -254,8 +262,7 @@ export function parseMarkdownBlocks(markdown, options = {}) {
     const blocks = [];
     let paragraphLines = [];
     let codeLines = [];
-    let codeLanguage = '';
-    let inCodeBlock = false;
+    let codeFence = null;
     const splitMath = options.splitMath !== false;
 
     const flushParagraph = () => {
@@ -272,29 +279,26 @@ export function parseMarkdownBlocks(markdown, options = {}) {
     for (let index = 0; index < lines.length; index++) {
         const line = lines[index];
 
-        if (!inCodeBlock) {
-            const openingFence = matchOpeningFence(line);
-            if (openingFence) {
+        if (!codeFence) {
+            codeFence = matchOpeningFence(line);
+            if (codeFence) {
                 flushParagraph();
-                inCodeBlock = true;
-                codeLanguage = openingFence[1] ?? '';
-                codeLines = [];
                 continue;
             }
         } else if (line.trim() === '```') {
             blocks.push({
                 type: 'code',
-                language: codeLanguage,
+                language: codeFence.language,
                 content: codeLines.join('\n'),
             });
-            inCodeBlock = false;
-            codeLanguage = '';
+            codeFence = null;
             codeLines = [];
             continue;
         }
 
-        if (inCodeBlock) {
-            codeLines.push(line);
+        if (codeFence) {
+            // Strip only the fence indentation, preserving whitespace inside the code.
+            codeLines.push(line.slice(leadingSpaces(line, 0, codeFence.indent)));
         } else {
             if (splitMath && DISPLAY_MATH_START_RE.test(line)) {
                 const remaining = lines.slice(index).join('\n').trimStart();
@@ -332,10 +336,10 @@ export function parseMarkdownBlocks(markdown, options = {}) {
         }
     }
 
-    if (inCodeBlock) {
+    if (codeFence) {
         blocks.push({
             type: 'code',
-            language: codeLanguage,
+            language: codeFence.language,
             content: codeLines.join('\n'),
         });
     } else {
@@ -396,12 +400,7 @@ function streamingMarkdownState(markdown) {
         const newlineIndex = source.indexOf('\n', lineStart);
         const lineEnd = newlineIndex < 0 ? len : newlineIndex;
 
-        if (!inCodeBlock && lineStart >= mathEnd
-            && lineEnd - lineStart >= 3
-            && source.charCodeAt(lineStart) === 96
-            && source.charCodeAt(lineStart + 1) === 96
-            && source.charCodeAt(lineStart + 2) === 96
-            && OPENING_FENCE_RE.test(source.slice(lineStart, lineEnd))) {
+        if (!inCodeBlock && lineStart >= mathEnd && matchOpeningFence(source, lineStart, lineEnd)) {
             inCodeBlock = true;
         } else if (inCodeBlock && source.slice(lineStart, lineEnd).trim() === '```') {
             inCodeBlock = false;
