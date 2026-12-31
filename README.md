@@ -19,7 +19,7 @@ Cusco is a native GNOME AI chat application built with GJS, GTK 4, and libadwait
 - User-approved memory proposals, per-chat memory controls, memory management, import/export, and visible audit notes.
 - Built-in tools for web search, calculator, structured data summaries, file context, and image attachment notes.
 - Workspace preferences for prompt snippets, agent profiles, conversation folders/tags, plugin tool descriptors, hooks, and computer-use controls.
-- SKILL support from `~/.agents/skills`, the repository `skills/` folder, and installed plugins, managed beside the plugin catalog with per-chat skill selection.
+- Skills from global folders, Cusco imports and installed plugins, managed beside the plugin catalog with per-chat skill selection.
 - Native standalone plugin, Skill, and MCP management with header tabs, marketplace search, manifest metadata, and confirmed install or removal actions.
 - Optional Linux-only computer use for window capture, pointer/keyboard actions, and GNOME workspace switching on Wayland.
 - GNOME integration through app actions, keyboard shortcuts, notifications, adaptive layout, high contrast/reduced motion settings, desktop actions, and Shell search provider support.
@@ -30,6 +30,47 @@ Cusco is a native GNOME AI chat application built with GJS, GTK 4, and libadwait
 Cusco is still a development project, but the main local app surfaces are implemented. OpenAI, Anthropic, Gemini, and compatible providers stream network responses directly into the native GTK transcript.
 
 See [TODO.md](TODO.md) for the roadmap and [docs/user/getting-started.md](docs/user/getting-started.md) for workflow details.
+
+## Flatpak and AppImage previews
+
+Choose one x86_64 package and download its `SHA256SUMS` from the same
+[GitHub release](https://github.com/stonega/cusco/releases). In the download
+directory, replace `vX.Y.Z` with the tag and check that your file reports `OK`.
+
+```sh
+tag=vX.Y.Z
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+**Flatpak** uses GNOME Platform 51. The first install may download the runtime.
+
+```sh
+flatpak install --user "./Cusco-${tag}-x86_64.flatpak"
+flatpak run io.github.stonega.Cusco
+```
+
+**AppImage** bundles GJS, GTK and WebKitGTK. It targets modern Linux desktops
+with glibc 2.39 or newer. If FUSE is unavailable, add
+`--appimage-extract-and-run` to the launch command.
+
+```sh
+chmod +x "Cusco-${tag}-x86_64.AppImage"
+"./Cusco-${tag}-x86_64.AppImage"
+```
+
+| Feature | Flatpak | AppImage |
+| --- | --- | --- |
+| Data and accounts | Separate profile under `~/.var/app/io.github.stonega.Cusco/`. Existing chats stay in the original profile. You may need to enter keys or authorize again. | Uses the host XDG profile shared with native builds. Quit other copies before switching. |
+| Saving API keys | Requires a working Secret portal backend on the desktop. | Requires the host Secret Service. |
+| Files, skills, Bash, hooks and local MCP | Access is limited to sandbox files, user grants and commands available inside the runtime. Host Git, Node, npx and uvx are unavailable by default. | Uses host files and installed command-line tools. |
+| Gmail and Mail | Access to GNOME Online Accounts is disabled by default. | Requires configured host accounts and service. |
+| HTML previews | Uses the GNOME runtime's WebKitGTK. | Requires host support for the WebKit sandbox, including `bwrap` and `xdg-dbus-proxy`. |
+| Desktop integration | Exports an application entry and search provider. Computer Use is unavailable with the default permissions. | Background Computer Use includes a private copy of the extension and requires host GNOME tools. Current-desktop control needs a host extension. |
+
+Both formats support in-app Quick Prompt. For global shortcuts, top-bar tasks
+and the Files menu, use a native installation with the
+[GNOME integration components](docs/user/desktop-tasks.md). Neither preview
+installs those components on the host. Download a new release to update Cusco.
 
 ## Install on Fedora
 
@@ -79,7 +120,7 @@ gjs -m src/main.js
 
 Configure remote providers from Preferences. API keys are stored through Secret Service; for local development, provider-specific environment variables can also be used.
 
-Skills are discovered from global, Cusco repository, and installed-plugin folders:
+Source runs discover skills in the following folders.
 
 ```sh
 ~/.agents/skills/<skill-id>/SKILL.md
@@ -87,9 +128,10 @@ $REPO_ROOT/skills/<skill-id>/SKILL.md
 $REPO_ROOT/plugins/<plugin-id>/skills/<skill-id>/SKILL.md
 ```
 
-The **Plugins → Skills** tab labels each entry as **Global** or **Cusco**. Adding a
-skill copies its complete folder into `$REPO_ROOT/skills/`; the original folder
-is left unchanged. Enable skills there, then select them from the composer skill
+The **Plugins → Skills** tab labels each entry as **Global** or **Cusco**.
+Adding a skill copies its folder into `$REPO_ROOT/skills/` for source runs or
+`$XDG_DATA_HOME/io.github.stonega.Cusco/skills/` for installed builds. The
+original folder stays intact. Enable skills there, then select them from the composer skill
 menu for a chat. Cusco sends selected skills as instruction context and records
 a visible transcript note; it does not execute skill files.
 
@@ -97,9 +139,9 @@ Cusco also ships compact built-in MCP setup guidance that is always available to
 
 The Plugins destination provides **Plugins**, **Skills**, and **MCP** header tabs.
 The Plugins tab reads Cusco's own `$REPO_ROOT/.agents/plugins/marketplace.json`
-catalog and each plugin manifest directly. Install copies the complete plugin
-into `$REPO_ROOT/plugins/`; removal deletes only the Cusco-managed repository
-copy. Connector-backed plugins normally use Cusco's native MCP client and OAuth
+catalog and each plugin manifest directly. Installed builds keep user plugins
+in `$XDG_DATA_HOME/io.github.stonega.Cusco/plugins/`. Removal of a bundled
+plugin saves a per-user preference. Connector-backed plugins normally use Cusco's native MCP client and OAuth
 flow, with discovery, PKCE, confidential or public client registration,
 automatic refresh, and tokens stored in Secret Service. The complete flow and
 [configuration options are documented in MCP Authorization](docs/implementation/mcp-authorization.md). Gmail instead

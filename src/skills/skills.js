@@ -1,14 +1,13 @@
 import Gio from 'gi://Gio?version=2.0';
 import GLib from 'gi://GLib?version=2.0';
-import { isPluginRemoved } from '../plugins/client.js';
+import {
+    DEFAULT_CUSCO_REPOSITORY_ROOT,
+    DEFAULT_CUSCO_USER_ROOT,
+    isPluginVisible,
+    pluginPathIdentity,
+} from '../plugins/client.js';
 
 export const SKILL_FILE_NAME = 'SKILL.md';
-const moduleDirectory = Gio.File.new_for_uri(import.meta.url).get_parent();
-const configuredRepositoryRoot = String(GLib.getenv('CUSCO_REPOSITORY_ROOT') ?? '').trim();
-const defaultRepositoryRoot = GLib.canonicalize_filename(
-    configuredRepositoryRoot || moduleDirectory.get_parent().get_parent().get_path(),
-    null,
-);
 
 export const DEFAULT_GLOBAL_SKILLS_PATH = GLib.build_filenamev([
     GLib.get_home_dir(),
@@ -16,13 +15,14 @@ export const DEFAULT_GLOBAL_SKILLS_PATH = GLib.build_filenamev([
     'skills',
 ]);
 export const DEFAULT_CUSCO_SKILLS_PATH = GLib.build_filenamev([
-    defaultRepositoryRoot,
+    DEFAULT_CUSCO_USER_ROOT,
     'skills',
 ]);
 export const DEFAULT_CUSCO_PLUGINS_PATH = GLib.build_filenamev([
-    defaultRepositoryRoot,
+    DEFAULT_CUSCO_REPOSITORY_ROOT,
     'plugins',
 ]);
+const userPluginsPath = GLib.build_filenamev([DEFAULT_CUSCO_USER_ROOT, 'plugins']);
 
 const MAX_SKILL_BYTES = 120000;
 const MAX_IMPORTED_SKILL_FILES = 20_000;
@@ -381,7 +381,7 @@ export function createSkillId(path, source = 'custom') {
         ? 'cusco-skill'
         : source === 'plugin' ? 'plugin-skill' : 'custom-skill';
 
-    return checksumId(prefix, normalizedPath);
+    return checksumId(prefix, source === 'plugin' ? pluginPathIdentity(normalizedPath) : normalizedPath);
 }
 
 export function loadSkillFromPath(path, { source = 'custom', id = null, enabled = false, selectedByDefault = false } = {}) {
@@ -566,7 +566,14 @@ export function discoverPluginSkills({
     enabled = true,
 } = {}) {
     const normalizedRoot = normalizePath(pluginsRootPath);
+    const skills = pluginSkillsInDirectory(normalizedRoot, enabled);
+    if (normalizedRoot === DEFAULT_CUSCO_PLUGINS_PATH && userPluginsPath !== normalizedRoot)
+        skills.push(...pluginSkillsInDirectory(userPluginsPath, enabled));
 
+    return skills.sort((left, right) => left.name.localeCompare(right.name));
+}
+
+function pluginSkillsInDirectory(normalizedRoot, enabled) {
     if (!normalizedRoot)
         return [];
 
@@ -587,7 +594,7 @@ export function discoverPluginSkills({
 
         while (info) {
             if (info.get_file_type() === Gio.FileType.DIRECTORY && !info.get_name().startsWith('.')
-                && !isPluginRemoved(normalizedRoot, info.get_name())) {
+                && isPluginVisible(normalizedRoot, info.get_name())) {
                 const pluginSkillsPath = GLib.build_filenamev([
                     normalizedRoot,
                     info.get_name(),
@@ -606,7 +613,7 @@ export function discoverPluginSkills({
         enumerator.close(null);
     }
 
-    return skills.sort((left, right) => left.name.localeCompare(right.name));
+    return skills;
 }
 
 export function getAlwaysAvailableSkills() {

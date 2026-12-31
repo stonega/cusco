@@ -1,3 +1,8 @@
+install_data(
+  'hostProcess/index.js',
+  install_dir: pkgdatadir / 'packages' / 'hostProcess',
+)
+
 provider_icon_pile_package_sources = files(
   'providerIconPile/index.js',
   'providerIconPile/matter.js',

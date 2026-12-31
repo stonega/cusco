@@ -1,5 +1,4 @@
-import GLib from 'gi://GLib?version=2.0';
-
+import { hostWorkingDirectory } from '../hostProcess/index.js';
 import { HookAuditStore } from './auditStore.js';
 import {
     discoverHookSources,
@@ -228,7 +227,7 @@ export class HookManager {
 
 export function createTurnHookContext(conversation, options = {}) {
     const selectedWorkingDirectory = String(conversation?.workingDirectory ?? '').trim();
-    const workingDirectory = selectedWorkingDirectory || GLib.get_current_dir();
+    const workingDirectory = selectedWorkingDirectory || hostWorkingDirectory();
 
     return {
         session_id: String(conversation?.id ?? ''),

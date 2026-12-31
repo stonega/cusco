@@ -1,5 +1,6 @@
 import Gio from 'gi://Gio?version=2.0';
 import GLib from 'gi://GLib?version=2.0';
+import { createHostLauncher } from '../hostProcess/index.js';
 
 const MAX_CAPTURED_OUTPUT_CHARS = 1024 * 1024;
 const INLINE_OUTPUT_CHARS = 10000;
@@ -65,7 +66,7 @@ export function runHookCommand(definition, input, options = {}) {
         const startedAt = GLib.get_monotonic_time();
 
         try {
-            const launcher = new Gio.SubprocessLauncher({
+            const launcher = createHostLauncher({
                 flags: Gio.SubprocessFlags.STDIN_PIPE
                     | Gio.SubprocessFlags.STDOUT_PIPE
                     | Gio.SubprocessFlags.STDERR_PIPE,

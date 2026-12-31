@@ -1,0 +1,48 @@
+app-id: io.github.stonega.Cusco
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: cusco
+default-branch: stable
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=network
+modules:
+  - name: gnome-online-accounts
+    buildsystem: meson
+    config-opts:
+      - -Dgoabackend=false
+      - -Dintrospection=true
+      - -Ddocumentation=false
+      - -Dman=false
+      - -Dvapi=false
+      - -Dexchange=false
+      - -Dgoogle=false
+      - -Dimap_smtp=false
+      - -Dkerberos=false
+      - -Downcloud=false
+      - -Dwebdav=false
+      - -Dms_graph=false
+    cleanup:
+      - /bin
+      - /include
+      - /lib/pkgconfig
+      - /share/applications/org.gnome.goa-daemon.desktop
+      - /share/icons/hicolor/symbolic/apps/org.gnome.goa-daemon-symbolic.svg
+      - /share/dbus-1
+      - /share/gir-1.0
+      - /share/locale
+    sources:
+      - type: archive
+        url: https://download.gnome.org/sources/gnome-online-accounts/3.58/gnome-online-accounts-3.58.1.tar.xz
+        sha256: 9ec1900cc51409c2067c07c828c10be06fe3bf68d2999bb72d7d5ed325ed9bbc
+  - name: cusco
+    buildsystem: meson
+    post-install:
+      - install -Dm644 -t /app/share/doc/cusco /run/build/cusco/THIRD_PARTY_NOTICES.md
+    sources:
+      - type: dir
+        path: ../..

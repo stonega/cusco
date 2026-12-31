@@ -65,7 +65,13 @@ function loadSymbolicPaintable(iconPath, foreground) {
 
 export function createBundledIcon(filename, fallbackIconName, { pixelSize = 16 } = {}) {
     const iconPath = getBundledImagePath(filename);
-    const image = new Gtk.Image();
+    // GTK 4.14 stretches texture paintables to fill the button allocation.
+    // Center the image at its requested size and keep the full click target.
+    const image = new Gtk.Image({
+        halign: Gtk.Align.CENTER,
+        valign: Gtk.Align.CENTER,
+        pixel_size: pixelSize,
+    });
 
     if (iconPath) {
         const styleManager = Adw.StyleManager.get_default();
@@ -105,6 +111,5 @@ export function createBundledIcon(filename, fallbackIconName, { pixelSize = 16 }
         image.set_from_icon_name(fallbackIconName);
     }
 
-    image.set_pixel_size(pixelSize);
     return image;
 }

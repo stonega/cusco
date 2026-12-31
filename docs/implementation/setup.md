@@ -67,9 +67,59 @@ DESTDIR="$PWD/rpm-root" meson install -C rpm-builddir --no-rebuild
 
 ## Release Automation
 
-Pushing a `v*` tag builds and publishes the GitHub release artifacts. Publish
-Fedora COPR builds from your local machine after publishing each release;
-GitHub Actions does not submit COPR builds or need COPR credentials.
+Pushing a `v*` tag runs the native checks and builds RPM, DEB, tar.zst,
+x86_64 Flatpak and x86_64 AppImage packages. The release job waits for all
+three build jobs, checks the files, generates and verifies `SHA256SUMS`, and
+uses the matching section of `CHANGELOG.md` as the release notes. Prepare the
+version and changelog before tagging.
+
+Run **Build and Release** manually on a branch to test the portable packages
+without publishing. Select **Also test the portable packages on native ARM64
+runners** to include aarch64. Manual runs also produce a
+[GNOME integration preview](../../packaging/gnome/README.md) and a Flatpak
+manifest pinned to the selected commit for Flathub review. Test these using a
+commit present in the upstream repository. Only x86_64 portable packages go
+into a tagged release. Flathub submission and desktop integration testing
+remain separate steps.
+
+### Reproduce the portable builds
+
+Use a clean Git checkout. Both scripts stage tracked application files with
+their working-tree contents. Add new application files to Git before building.
+Each script runs the packaged launcher twice with disposable user data to check
+module imports, TLS, schemas, bundled and imported skills, and plugin state.
+
+For Flatpak, install `flatpak-builder`, GNOME Platform 51 and GNOME SDK 51.
+The manifest builds the Online Accounts client and introspection data needed
+by the mail connectors. The sandbox grants network, display and graphics
+access. The single-file bundle includes the Flathub runtime repository URL.
+
+```sh
+scripts/package-flatpak.sh "dist/Cusco-$(uname -m).flatpak"
+```
+
+For AppImage, use a clean Ubuntu 24.04 environment with the build dependencies
+from the [workflow](../../.github/workflows/build-and-release.yml). The
+packaging script expects Ubuntu's multiarch layout. It checks the hashes of
+appimagetool and the type 2 runtime. Set `APPIMAGE_TOOLS_DIR` to a directory
+containing `appimagetool` and `runtime` to use cached copies.
+
+```sh
+scripts/package-appimage.sh "dist/Cusco-$(uname -m).AppImage"
+```
+
+The AppImage keeps host glibc and prefers the host graphics stack. WebKitGTK
+uses a relocated helper path and retains its process sandbox. After a WebKitGTK
+upgrade, verify that the helper path still matches and test an HTML artifact
+under the registered application ID. Test the main window, Quick Prompt,
+attachments, key storage, local and HTTP MCP, and [desktop features](../user/desktop-tasks.md)
+in a disposable GNOME profile before expanding support. The headless package
+checks do not exercise graphical surfaces or real account credentials.
+
+### Fedora COPR
+
+Publish Fedora COPR builds from your local machine after publishing each
+release. GitHub Actions does not submit COPR builds or need COPR credentials.
 
 Install `copr-cli` locally. Sign in to the
 [Fedora COPR API page](https://copr.fedorainfracloud.org/api/) and save the

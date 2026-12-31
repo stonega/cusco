@@ -93,6 +93,14 @@ export class ArtifactWebRuntime {
         this._webKit = WebKit;
         this._artifacts = artifactManager;
         this.context = WebKit.WebContext.new();
+        // A mounted AppImage lives outside WebKit's normal system library paths.
+        // Expose only this build's read-only runtime to the sandboxed helpers.
+        const appDir = GLib.getenv('APPDIR');
+        if (appDir && Gio.File.new_for_path(
+            `${appDir}/usr/share/cusco/artifacts/web/runtime.js`,
+        ).get_uri() === import.meta.url)
+            this.context.add_path_to_sandbox(`${appDir}/usr/lib`, true);
+
         this.networkSession = WebKit.NetworkSession.new_ephemeral();
         const securityManager = this.context.get_security_manager();
 

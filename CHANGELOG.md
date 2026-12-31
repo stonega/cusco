@@ -9,6 +9,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Add x86_64 Flatpak and AppImage previews and SHA-256 checksums to GitHub releases.
 - Add xAI Grok 4.20 Multi-Agent (`grok-4.20-multi-agent`) with a 1M-token context window and configurable 4/16-agent reasoning effort.
 
 ### Changed
@@ -17,6 +18,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Keep attachment, prompt and other bundled icons at their intended size on GTK 4.14, including in the AppImage.
+- Restore bundled plugin skills in installed builds, save imported skills and plugins in writable user data, and preserve AppImage plugin choices across launches.
 - Render indented Markdown code blocks in lists with their language label and copy button, including while replies stream.
 
 ## [0.5.58] - 2026-12-25

@@ -2,6 +2,12 @@
 set -eu
 
 sh -n scripts/update-computer-use-extension.sh
+sh -n packaging/appimage/AppRun
+sh -n packaging/gnome/cusco-flatpak
+for script in scripts/package-appimage.sh scripts/package-flatpak.sh packaging/stage-source.sh \
+    packaging/appimage/bundle-runtime.sh packaging/gnome/build.sh; do
+  bash -n "$script"
+done
 gjs -m scripts/validate-model-catalog.js
 gjs -m tests/model-catalog-smoke.js
 gjs -m tests/model-catalog-http-smoke.js

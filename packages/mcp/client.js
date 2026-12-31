@@ -1,6 +1,7 @@
 import Gio from 'gi://Gio?version=2.0';
 import GLib from 'gi://GLib?version=2.0';
 import Soup from 'gi://Soup?version=3.0';
+import { createHostLauncher } from '../hostProcess/index.js';
 
 import {
     MCP_LEGACY_PROTOCOL_VERSION,
@@ -345,7 +346,7 @@ class McpStdioSession extends McpJsonRpcSession {
         if (!argv[0])
             throw createUserVisibleError(`${this.config.name} does not have a command configured.`);
 
-        const launcher = new Gio.SubprocessLauncher({
+        const launcher = createHostLauncher({
             flags: Gio.SubprocessFlags.STDIN_PIPE
                 | Gio.SubprocessFlags.STDOUT_PIPE
                 | Gio.SubprocessFlags.STDERR_SILENCE,

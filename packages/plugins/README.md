@@ -3,14 +3,17 @@
 Reusable, standalone plugin discovery and lifecycle support for Cusco.
 
 `client.js` reads `$REPO_ROOT/.agents/plugins/marketplace.json` directly and
-enriches each entry from its plugin manifest. Installation is Cusco-owned: the
-complete selected plugin is copied into `$REPO_ROOT/plugins/<name>/` and
-validated before activation. Removal deletes only installed copies that are
+enriches each entry from its plugin manifest. Source runs copy plugins to
+`$REPO_ROOT/plugins/<name>/`. Meson installations read built-in plugins from
+`share/cusco/plugins/` and store new copies in
+`$XDG_DATA_HOME/io.github.stonega.Cusco/plugins/<name>/`. Cusco validates
+copies before activation. Removal deletes only installed copies that are
 separate from their marketplace source. When a bundled directory is also its
 catalog source, removal preserves its files and saves per-user state under
 `$XDG_DATA_HOME/io.github.stonega.Cusco/plugin-state/` (defaulting to
 `~/.local/share/io.github.stonega.Cusco/plugin-state/`), scoped by a hash of the
-plugin root path. Plugin and skill discovery honor that state; reinstalling
+plugin root path. AppImage plugin state and skill IDs use paths relative to the
+bundle so a new mount point keeps the same IDs. Reinstalling
 validates the retained manifest and restores activation. Bundled plugins can
 therefore be removed and restored from read-only system installations, including
 RPM packages. Legacy `plugins/.removed/` markers remain effective until overridden

@@ -1,6 +1,7 @@
 import Gio from 'gi://Gio?version=2.0';
 import GLib from 'gi://GLib?version=2.0';
 import Soup from 'gi://Soup?version=3.0';
+import { createHostLauncher } from '../hostProcess/index.js';
 
 import { normalizePermissionPolicy, TOOL_PERMISSION_ALLOW, TOOL_PERMISSION_ASK } from './permissions.js';
 
@@ -1140,7 +1141,7 @@ function createBashSubprocess(command, workingDirectory) {
         ? [setsidPath, bashPath, '-lc', command]
         : [bashPath, '-lc', command];
 
-    const launcher = new Gio.SubprocessLauncher({
+    const launcher = createHostLauncher({
         flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE,
     });
     if (workingDirectory)

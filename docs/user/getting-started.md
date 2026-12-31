@@ -43,8 +43,10 @@ Select **Plugins** beside **Usage** in the sidebar to browse every installed and
 available plugin in Cusco's configured marketplace. Search by name, description,
 developer, category, capability, or marketplace; filter to installed or
 available entries; then select **Install** or **Remove**. Removal requires a
-confirmation. Cusco reads `$REPO_ROOT/.agents/plugins/marketplace.json` itself
-and copies installed plugins into `$REPO_ROOT/plugins/`. Plugin skills are
+confirmation. Cusco reads its bundled marketplace and saves new plugin copies
+under `$XDG_DATA_HOME/io.github.stonega.Cusco/plugins/` in installed builds
+or `$REPO_ROOT/plugins/` in source runs. Removing a bundled plugin records
+your choice across launches and preserves the bundled files. Plugin skills are
 discovered immediately from each installed plugin's `skills/` folder and are
 available to new Cusco conversations. **Connect** normally uses the plugin's MCP
 endpoint, Cusco's native OAuth discovery, PKCE, client registration, automatic
@@ -73,7 +75,18 @@ Removing a plugin also removes any workspace MCP connector and stored bearer
 credential that Cusco created for it; independently managed `mcp.json` servers
 remain in place.
 
-Workspace preferences include the prompt library, hooks, and computer-use controls. Open the **Plugins** destination and use its **Skills** and **MCP** tabs to manage integrations. The MCP tab can add STDIO commands and Streamable HTTP endpoints, including environment-backed secrets, OAuth scopes, and optional tool allowlists. Agent Mode can also configure a direct file-backed HTTP server, complete OAuth in the system browser, reconnect, inspect non-sensitive status, and call a newly discovered allowed tool without installing a plugin. These host actions update `~/.config/io.github.stonega.Cusco/mcp.json` atomically and preserve unrelated settings. Enabled servers expose namespaced Agent Mode tools such as `mcp__server__tool`, plus explicitly allowed resource and prompt helpers when supported. The Skills tab discovers skills from `~/.agents/skills`, `$REPO_ROOT/skills`, and installed plugins, and labels them as **Global** or **Cusco**. Each skill folder contains `SKILL.md`. **Add skill folder** copies the complete selected folder into `$REPO_ROOT/skills/` without changing the original. Enable skills there, then reference one from the composer with `$`. Referenced skills are sent as hidden instruction context for the response; skill files are not executed.
+Workspace preferences include the prompt library, hooks, and computer-use controls. Open the **Plugins** destination and use its **Skills** and **MCP** tabs to manage integrations. The MCP tab can add STDIO commands and Streamable HTTP endpoints, including environment-backed secrets, OAuth scopes, and optional tool allowlists. Agent Mode can also configure a direct file-backed HTTP server, complete OAuth in the system browser, reconnect, inspect non-sensitive status, and call a newly discovered allowed tool without installing a plugin. These host actions update `~/.config/io.github.stonega.Cusco/mcp.json` atomically and preserve unrelated settings. Enabled servers expose namespaced Agent Mode tools such as `mcp__server__tool`, plus explicitly allowed resource and prompt helpers when supported.
+
+The Skills tab discovers skills from accessible global folders such as
+`~/.agents/skills`, the Cusco skills directory and installed plugins. Each
+skill folder contains `SKILL.md`. **Add skill folder** copies the selected
+folder into `$XDG_DATA_HOME/io.github.stonega.Cusco/skills/` in installed
+builds or `$REPO_ROOT/skills/` in source runs. The original stays intact.
+Flatpak has a separate data directory and limited access to host files.
+See the [package comparison](../../README.md#flatpak-and-appimage-previews).
+Enable skills in **Plugins → Skills**, then reference one from the composer
+with `$`. Cusco sends referenced skills as hidden instruction context for the
+response. It does not execute skill files.
 
 The Hooks preferences page discovers reviewed lifecycle commands from Cusco's user configuration and an explicitly selected chat working directory. Hooks can inspect or influence prompts, local tools, permission requests, compaction, and turn completion. New or changed commands never run before they are trusted. See [Lifecycle Hooks](hooks.md) for configuration and security details.
 

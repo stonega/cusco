@@ -1,5 +1,6 @@
 import Gio from 'gi://Gio?version=2.0';
 import GLib from 'gi://GLib?version=2.0';
+import { appImageRoot } from '../hostProcess/index.js';
 
 import {
     MCP_TRANSPORT_HTTP,
@@ -19,6 +20,22 @@ export const DEFAULT_CUSCO_REPOSITORY_ROOT = GLib.canonicalize_filename(
     configuredRepositoryRoot || moduleDirectory.get_parent().get_parent().get_path(),
     null,
 );
+
+// Meson installs main.js next to packages/. A checkout keeps it under src/.
+const installed = !configuredRepositoryRoot
+    && moduleDirectory.get_parent().get_parent().get_child('main.js').query_exists(null);
+export const DEFAULT_CUSCO_USER_ROOT = installed
+    ? GLib.build_filenamev([GLib.get_user_data_dir(), 'io.github.stonega.Cusco'])
+    : DEFAULT_CUSCO_REPOSITORY_ROOT;
+
+// An AppImage gets a new mount point on every launch. Only normalize its
+// bundled paths, keeping other installations and source checkouts isolated.
+export function pluginPathIdentity(path) {
+    const canonical = GLib.canonicalize_filename(path, null);
+    if (installed && appImageRoot && canonical.startsWith(`${appImageRoot}/`))
+        return `appimage:${canonical.slice(appImageRoot.length)}`;
+    return canonical;
+}
 
 const MAX_MANIFEST_BYTES = 512 * 1024;
 const MAX_MARKETPLACE_BYTES = 2 * 1024 * 1024;
@@ -539,7 +556,7 @@ function localPluginEntry(pluginPath, manifest) {
 function pluginStateFile(pluginsRoot, name) {
     const rootId = GLib.compute_checksum_for_string(
         GLib.ChecksumType.SHA256,
-        GLib.canonicalize_filename(pluginsRoot, null),
+        pluginPathIdentity(pluginsRoot),
         -1,
     );
     return Gio.File.new_for_path(GLib.build_filenamev([
@@ -577,6 +594,17 @@ export function isPluginRemoved(pluginsRoot, name) {
         .query_exists(null);
 }
 
+// A release can start bundling a previously user-installed plugin. Only one
+// copy should supply skills, and removing the bundle must hide both copies.
+export function isPluginVisible(pluginsRoot, name) {
+    if (installed && pluginsRoot === GLib.build_filenamev([DEFAULT_CUSCO_USER_ROOT, 'plugins'])) {
+        const bundled = GLib.build_filenamev([DEFAULT_CUSCO_REPOSITORY_ROOT, 'plugins', name]);
+        if (GLib.file_test(bundled, GLib.FileTest.IS_DIR))
+            return false;
+    }
+    return !isPluginRemoved(pluginsRoot, name);
+}
+
 export class CuscoPluginStore {
     constructor({ repositoryRoot = DEFAULT_CUSCO_REPOSITORY_ROOT } = {}) {
         const repositoryPath = String(repositoryRoot ?? '').trim();
@@ -586,6 +614,9 @@ export class CuscoPluginStore {
 
         this.repositoryRoot = GLib.canonicalize_filename(repositoryPath, null);
         this.pluginsRoot = GLib.build_filenamev([this.repositoryRoot, 'plugins']);
+        this.userPluginsRoot = this.repositoryRoot === DEFAULT_CUSCO_REPOSITORY_ROOT
+            ? GLib.build_filenamev([DEFAULT_CUSCO_USER_ROOT, 'plugins'])
+            : this.pluginsRoot;
         this.marketplacePath = GLib.build_filenamev([
             this.repositoryRoot,
             '.agents',
@@ -595,7 +626,14 @@ export class CuscoPluginStore {
     }
 
     listInstalledPlugins() {
-        const root = Gio.File.new_for_path(this.pluginsRoot);
+        const plugins = this._listDirectory(this.pluginsRoot);
+        if (this.userPluginsRoot !== this.pluginsRoot)
+            plugins.push(...this._listDirectory(this.userPluginsRoot));
+        return plugins.sort((left, right) => left.displayName.localeCompare(right.displayName));
+    }
+
+    _listDirectory(pluginsRoot) {
+        const root = Gio.File.new_for_path(pluginsRoot);
 
         if (!root.query_exists(null))
             return [];
@@ -613,9 +651,9 @@ export class CuscoPluginStore {
             while (info) {
                 if (info.get_file_type() === Gio.FileType.DIRECTORY) {
                     const name = info.get_name();
-                    const pluginPath = GLib.build_filenamev([this.pluginsRoot, name]);
+                    const pluginPath = GLib.build_filenamev([pluginsRoot, name]);
 
-                    if (!name.startsWith('.') && !isPluginRemoved(this.pluginsRoot, name)) {
+                    if (!name.startsWith('.') && isPluginVisible(pluginsRoot, name)) {
                         try {
                             const manifest = loadPluginManifest(pluginPath);
 
@@ -633,7 +671,12 @@ export class CuscoPluginStore {
             enumerator.close(null);
         }
 
-        return installed.sort((left, right) => left.displayName.localeCompare(right.displayName));
+        return installed;
+    }
+
+    _rootForPlugin(name) {
+        const bundled = GLib.build_filenamev([this.pluginsRoot, name]);
+        return GLib.file_test(bundled, GLib.FileTest.IS_DIR) ? this.pluginsRoot : this.userPluginsRoot;
     }
 
     listMarketplacePlugins({ manifestLoader = loadPluginManifest } = {}) {
@@ -656,13 +699,14 @@ export class CuscoPluginStore {
             throw new Error(`Plugin source is unavailable: ${plugin?.displayName || name}`);
 
         const sourcePath = GLib.canonicalize_filename(sourceValue, null);
-        const destinationPath = GLib.build_filenamev([this.pluginsRoot, name]);
+        const pluginsRoot = this._rootForPlugin(name);
+        const destinationPath = GLib.build_filenamev([pluginsRoot, name]);
         const source = Gio.File.new_for_path(sourcePath);
         const destination = Gio.File.new_for_path(destinationPath);
 
         if (!source.query_exists(cancellable))
             throw new Error(`Plugin source is unavailable: ${plugin?.displayName || name}`);
-        const removed = isPluginRemoved(this.pluginsRoot, name);
+        const removed = isPluginRemoved(pluginsRoot, name);
         const retainedSource = source.equal(destination) && removed;
         if (destination.query_exists(cancellable) && !retainedSource)
             throw new Error(`${plugin?.displayName || name} is already installed in Cusco.`);
@@ -675,13 +719,13 @@ export class CuscoPluginStore {
             throw new Error('Plugin manifest name does not match its catalog entry.');
 
         if (retainedSource) {
-            setPluginRemoved(this.pluginsRoot, name, false, cancellable);
+            setPluginRemoved(pluginsRoot, name, false, cancellable);
             return { pluginId: plugin.pluginId, path: destinationPath, success: true };
         }
 
-        GLib.mkdir_with_parents(this.pluginsRoot, 0o755);
+        GLib.mkdir_with_parents(pluginsRoot, 0o755);
         const stagingPath = GLib.build_filenamev([
-            this.pluginsRoot,
+            pluginsRoot,
             `.${name}.installing-${GLib.uuid_string_random()}`,
         ]);
         const staging = Gio.File.new_for_path(stagingPath);
@@ -696,7 +740,7 @@ export class CuscoPluginStore {
 
             staging.move(destination, Gio.FileCopyFlags.NONE, cancellable, null);
             if (removed)
-                setPluginRemoved(this.pluginsRoot, name, false, cancellable);
+                setPluginRemoved(pluginsRoot, name, false, cancellable);
         } catch (error) {
             if (staging.query_exists(null)) {
                 try {
@@ -713,7 +757,8 @@ export class CuscoPluginStore {
 
     uninstall(plugin, { cancellable = null } = {}) {
         const name = ensurePluginName(plugin?.name);
-        const destinationPath = GLib.build_filenamev([this.pluginsRoot, name]);
+        const pluginsRoot = this._rootForPlugin(name);
+        const destinationPath = GLib.build_filenamev([pluginsRoot, name]);
         const destination = Gio.File.new_for_path(destinationPath);
 
         if (!destination.query_exists(cancellable))
@@ -727,13 +772,13 @@ export class CuscoPluginStore {
             const source = Gio.File.new_for_path(GLib.canonicalize_filename(sourcePath, this.repositoryRoot));
             return source.equal(destination) || source.has_prefix(destination);
         });
-        if (isMarketplaceSource) {
-            setPluginRemoved(this.pluginsRoot, name, true, cancellable);
+        if (isMarketplaceSource || pluginsRoot !== this.userPluginsRoot) {
+            setPluginRemoved(pluginsRoot, name, true, cancellable);
             return { pluginId: plugin.pluginId, path: destinationPath, success: true };
         }
 
         const stagingPath = GLib.build_filenamev([
-            this.pluginsRoot,
+            pluginsRoot,
             `.${name}.removing-${GLib.uuid_string_random()}`,
         ]);
         const staging = Gio.File.new_for_path(stagingPath);

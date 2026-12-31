@@ -1,5 +1,6 @@
 import Gio from 'gi://Gio?version=2.0';
 import GLib from 'gi://GLib?version=2.0';
+import { appImageRoot, createHostLauncher } from '../hostProcess/index.js';
 
 import {
     BACKGROUND_ACCESSIBILITY_BUS_NAME,
@@ -46,8 +47,9 @@ function extensionPath() {
         '/usr', 'share', 'gnome-shell', 'extensions', EXTENSION_UUID,
     ]);
 
-    return [sourcePath, userPath, systemPath].find(path => (
-        fileExists(GLib.build_filenamev([path, 'extension.js']))
+    const bundledPath = appImageRoot && `${appImageRoot}/usr/share/gnome-shell/extensions/${EXTENSION_UUID}`;
+    return [sourcePath, bundledPath, userPath, systemPath].find(path => (
+        path && fileExists(GLib.build_filenamev([path, 'extension.js']))
     )) ?? null;
 }
 
@@ -115,7 +117,7 @@ function capability() {
 }
 
 function launch(argv, environment, flags = PROCESS_FLAGS) {
-    const launcher = new Gio.SubprocessLauncher({ flags });
+    const launcher = createHostLauncher({ flags });
 
     for (const name of ['DISPLAY', 'XAUTHORITY', 'AT_SPI_BUS_ADDRESS'])
         launcher.unsetenv(name);

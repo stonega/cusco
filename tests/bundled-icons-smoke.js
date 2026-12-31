@@ -1,6 +1,7 @@
 import Gio from 'gi://Gio?version=2.0';
+import Gtk from 'gi://Gtk?version=4.0';
 
-import { getBundledIconForeground } from '../src/bundledIcons.js';
+import { createBundledIcon, getBundledIconForeground } from '../src/bundledIcons.js';
 
 if (getBundledIconForeground() !== '#2e3436'
     || getBundledIconForeground({ dark: true }) !== '#deddda'
@@ -58,4 +59,19 @@ if (multicolorIconPalettes.size > 0)
     throw new Error(`Missing bundled multicolor icons: ${[...multicolorIconPalettes.keys()].join(', ')}`);
 
 files.close(null);
+
+if (Gtk.init_check()) {
+    for (const [button, file, size] of [
+        [new Gtk.Button(), 'attachment-symbolic.svg', 16],
+        [new Gtk.MenuButton(), 'prompt-symbolic.svg', 16],
+        [new Gtk.Button(), 'plugins-symbolic.svg', 18],
+    ]) {
+        const icon = createBundledIcon(file, 'image-missing', { pixelSize: size });
+        button.set_child(icon);
+        button.allocate(64, 64, -1, null);
+        if (!icon.get_paintable() || icon.get_width() !== size || icon.get_height() !== size)
+            throw new Error(`${file} should stay ${size}×${size} inside a larger button`);
+    }
+}
+
 print(`bundled icon smoke checks passed (${symbolicIconCount} icons)`);

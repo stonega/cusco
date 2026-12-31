@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+
+prefix="$APPDIR/usr"
+# Keep enough information to launch host tools with their own libraries.
+export CUSCO_APPIMAGE_CWD="$PWD"
+for name in PATH GJS_PATH GI_TYPELIB_PATH XDG_DATA_DIRS GIO_MODULE_DIR \
+    WEBKIT_INJECTED_BUNDLE_PATH GDK_PIXBUF_MODULEDIR GDK_PIXBUF_MODULE_FILE; do
+    if value=$(printenv "$name"); then
+        export "CUSCO_HOST_$name=$value"
+    else
+        unset "CUSCO_HOST_$name"
+    fi
+done
+
+export PATH="$prefix/bin:$PATH"
+export GI_TYPELIB_PATH="$prefix/lib/girepository-1.0"
+export XDG_DATA_DIRS="$prefix/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export GIO_MODULE_DIR="$prefix/lib/gio/modules"
+export WEBKIT_INJECTED_BUNDLE_PATH="$prefix/lib/webkitgtk-6.0/injected-bundle"
+
+# GdkPixbuf's cache contains absolute paths, including the transient mount.
+cache=$(mktemp -d)
+trap 'rm -f "$cache/loaders.cache"; rmdir "$cache"' EXIT
+export GDK_PIXBUF_MODULEDIR="$prefix/lib/loaders"
+export GDK_PIXBUF_MODULE_FILE="$cache/loaders.cache"
+"$prefix/bin/gdk-pixbuf-query-loaders" > "$GDK_PIXBUF_MODULE_FILE"
+
+# The bundled WebKit locates its helper directory relative to this directory.
+cd "$prefix/lib"
+"$prefix/bin/cusco" "$@"
