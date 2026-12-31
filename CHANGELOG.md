@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.5.59] - 2026-12-31
+
 ### Added
 
 - Add x86_64 Flatpak and AppImage previews and SHA-256 checksums to GitHub releases.
@@ -647,7 +649,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 Earlier releases are available on the [GitHub releases page](https://github.com/stonega/cusco/releases).
 
-[Unreleased]: https://github.com/stonega/cusco/compare/v0.5.58...HEAD
+[Unreleased]: https://github.com/stonega/cusco/compare/v0.5.59...HEAD
+[0.5.59]: https://github.com/stonega/cusco/compare/v0.5.58...v0.5.59
 [0.5.58]: https://github.com/stonega/cusco/compare/v0.5.57...v0.5.58
 [0.5.57]: https://github.com/stonega/cusco/compare/v0.5.56...v0.5.57
 [0.5.56]: https://github.com/stonega/cusco/compare/v0.5.55...v0.5.56
