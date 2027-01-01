@@ -653,10 +653,50 @@ const readResult = await manager.runRequest(manager.createRequest('file_read', t
 if (!readResult.content.includes('Cusco file read smoke') || !formatToolResultForTranscript(readResult).includes('```text'))
     throw new Error('File read tool did not return the temporary file contents');
 
+const longFile = GLib.build_filenamev([tempRoot, 'long.txt']);
+GLib.file_set_contents(longFile, 'HEADER' + 'x'.repeat(24000) + 'OMIT_ME' + 'y'.repeat(58000) + 'LAST_ERROR');
+const longRead = await manager.runRequest(manager.createRequest('file_read', longFile));
+if (!longRead.truncated || longRead.content.length > 60000
+    || !longRead.content.startsWith('HEADER') || !longRead.content.endsWith('LAST_ERROR')
+    || !longRead.content.includes('[Output truncated') || longRead.content.includes('OMIT_ME')) {
+    throw new Error('Long file content did not retain both ends within the character limit');
+}
+
 const bashResult = await manager.runRequest(manager.createRequest('bash', 'printf cusco-bash-smoke'));
 
 if (bashResult.exitStatus !== 0 || !bashResult.stdout.includes('cusco-bash-smoke'))
     throw new Error(`Bash tool failed: ${bashResult.output}`);
+
+const failedBash = await manager.runRequest(manager.createRequest(
+    'bash', JSON.stringify({
+        cmd: "printf 'start\\r\\n10%%\\r50%%\\r100%%\\n'; printf 'failure' >&2; exit 7",
+        timeout: 8,
+    }), { agentMode: true },
+));
+if (!failedBash.failed || failedBash.timedOut || failedBash.exitStatus !== 7
+    || failedBash.stdout !== 'start\n100%\n' || failedBash.stderr !== 'failure'
+    || normalizeToolCallDisplay(createToolCallFromResult(failedBash)).action !== 'Command failed'
+    || !formatToolResultForTranscript(failedBash).includes('Timeout: 8s')
+    || !bashResult.output.includes('timeout: 300s')
+    || latestOutputLines('begin\r\n0%\r100%\r') !== 'begin\n100%') {
+    throw new Error(`Bash lost failure status, timeout or progress information: ${failedBash.output}`);
+}
+
+const unicode = await runBashCommand("printf '%4095s🌐中文'; printf '%4095s错误' >&2");
+if (!unicode.stdout.endsWith('🌐中文') || !unicode.stderr.endsWith('错误'))
+    throw new Error('A split pipe read corrupted UTF-8 output');
+
+const longError = await runBashCommand(
+    "printf 'ERROR '; printf '%0150000d' 0; printf ' FINAL'; printf 'TRACE %0150000d FAILURE' 0 >&2; exit 2",
+);
+if (!longError.failed || !longError.stdoutTruncated || !longError.stderrTruncated
+    || longError.stdout.length > 40000 || longError.stderr.length > 40000
+    || !longError.stdout.startsWith('ERROR ') || !longError.stdout.endsWith(' FINAL')
+    || !longError.stderr.startsWith('TRACE ') || !longError.stderr.endsWith(' FAILURE')
+    || longError.stdout.split('[Output truncated').length !== 2
+    || longError.stdout.indexOf('[Output truncated') > 14000) {
+    throw new Error('Long Bash streams lost the start or end of the command diagnostics');
+}
 
 const googleToken = 'ya29.test_token_that_must_not_be_visible';
 const context7Key = 'ctx7sk-test-key-that-must-not-be-visible';
@@ -684,6 +724,17 @@ if (secretOutputResult.stdout.includes(googleToken)
     || secretOutputResult.command.includes(googleToken)
     || secretOutputTranscript.includes(context7Key)) {
     throw new Error('Bash results or transcripts retained credential material');
+}
+
+// A credential can straddle both a pipe read and the collector's rolling window.
+let secretPreview = '';
+const splitSecret = await runBashCommand(
+    "printf '%81910sya29.demo_' ''; sleep 0.15; printf 'private_suffix\\n'",
+    { onOutput: ({ text }) => { secretPreview += text; } },
+);
+for (const text of [splitSecret.stdout, secretPreview]) {
+    if (!text.includes('[REDACTED_GOOGLE_OAUTH_TOKEN]') || text.includes('private_suffix'))
+        throw new Error('Split credential leaked into the command preview or retained tail');
 }
 
 let goaTokenExtractionBlocked = false;
@@ -785,8 +836,11 @@ if (uiHeartbeatCount < 2)
     throw new Error(`Heavy bash output starved the UI main context: ${uiHeartbeatCount} heartbeats`);
 
 const timeoutStartedAt = GLib.get_monotonic_time();
-const processTreeResult = await runBashCommand(
-    "sleep 5 & child=$!; printf '%s\\n' \"$child\"; wait",
+const processTreeResult = await manager.runRequest(
+    manager.createRequest('bash', JSON.stringify({
+        command: "sleep 5 & child=$!; printf '%s\\n' \"$child\"; wait",
+        timeoutSeconds: 30,
+    }), { agentMode: true }),
     { timeoutSeconds: 1 },
 );
 const timeoutElapsedMs = (GLib.get_monotonic_time() - timeoutStartedAt) / 1000;
@@ -799,7 +853,8 @@ await new Promise((resolve) => {
     });
 });
 
-if (!processTreeResult.timedOut || processTreeResult.exitStatus !== 124)
+if (!processTreeResult.timedOut || !processTreeResult.failed || processTreeResult.exitStatus !== 124
+    || !processTreeResult.output.includes('timeout: 1s (timed out)'))
     throw new Error(`Timed-out bash process tree was not reported correctly: ${processTreeResult.output}`);
 
 if (timeoutElapsedMs > 2500)

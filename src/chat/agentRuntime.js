@@ -14,7 +14,7 @@ import {
 } from './agentMode.js';
 import { isComputerUseError } from '../computerUse/protocol.js';
 import { createMessage } from '../providers/provider.js';
-import { formatToolResultForTranscript } from '../tools/tools.js';
+import { formatToolResultForTranscript, toolResultStatus } from '../tools/tools.js';
 
 function isGioError(error, code) {
     return typeof error?.matches === 'function' && error.matches(Gio.IOErrorEnum, code);
@@ -26,14 +26,6 @@ function isCancellableCancelled(cancellable) {
 
 function wasOperationCancelled(error, cancellable = null) {
     return isCancellableCancelled(cancellable) || isGioError(error, Gio.IOErrorEnum.CANCELLED);
-}
-
-function toolResultStatus(result) {
-    if (result?.cancelled)
-        return 'cancelled';
-    if (result?.failed)
-        return 'failed';
-    return 'completed';
 }
 
 export class AgentRuntime {
@@ -436,7 +428,7 @@ export class AgentRuntime {
         nativeToolCall = null,
     ) {
         try {
-            return this._tools.createRequest(toolCall.name, toolCall.input);
+            return this._tools.createRequest(toolCall.name, toolCall.input, { agentMode: true });
         } catch (error) {
             const reason = error.userMessage ?? error.message;
             const message = createMessage('system', reason);

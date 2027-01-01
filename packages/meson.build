@@ -113,6 +113,7 @@ install_data(
 streaming_text_package_sources = files(
   'streamingText/index.js',
   'streamingText/streamingText.js',
+  'streamingText/utf8.js',
   'streamingText/README.md',
 )
 

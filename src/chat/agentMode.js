@@ -34,7 +34,7 @@ function providerManagedToolInstruction(nativeTools) {
     ];
 
     if (toolSet.has('web_search') || toolSet.has('google_search') || toolSet.has('x_search'))
-        instructions.push('Use provider search directly for current web or social information; do not request a Cusco search tool.');
+        instructions.push('When the task needs current web or social information, use provider search.');
 
     if (toolSet.has('url_context'))
         instructions.push('Use URL Context when the user supplies complete public URLs that need to be read or compared.');
@@ -47,24 +47,26 @@ export function buildAgentModeSystemPrompt(tools, {
     nativeSearchTools = [],
     nativeToolCalling = false,
 } = {}) {
-    const toolList = (tools ?? []).map(formatToolForPrompt).join('\n\n') || 'No tools are available.';
+    const names = (tools ?? []).map(tool => tool?.name).filter(Boolean);
     const nativeSearchInstruction = providerManagedToolInstruction(nativeSearchTools);
+    if (!names.length && !nativeSearchInstruction)
+        return 'No tools are available. Answer from the supplied context and state any limitations.';
+
     const toolProtocol = nativeToolCalling
-        ? [
-            'Use the provider native function-calling interface whenever you need a tool.',
-            'Do not write XML tool tags, function-call JSON, or tool narration as ordinary assistant text.',
-        ]
+        ? 'Use the native function-calling interface for tools. Never print tool calls as assistant text.'
         : [
             'When you need a tool, respond with exactly one tool call and no other text:',
             `${TOOL_CALL_OPEN_TAG}{"name":"tool_name","input":"tool input"}${TOOL_CALL_CLOSE_TAG}`,
-        ];
-    const hasComputerStep = (tools ?? []).some(tool => tool?.name === 'computer_step');
-    const hasComputerList = (tools ?? []).some(tool => tool?.name === 'computer_list');
-    const hasComputerAct = (tools ?? []).some(tool => tool?.name === 'computer_act');
-    const hasComputerLaunch = (tools ?? []).some(tool => tool?.name === 'computer_launch');
-    const hasComputerExit = (tools ?? []).some(tool => tool?.name === 'computer_exit');
-    const hasComputerRegion = (tools ?? []).some(tool => tool?.name === 'computer_observe_region');
-    const hasAskUser = (tools ?? []).some(tool => tool?.name === 'ask_user');
+            'Available tools:',
+            (tools ?? []).map(formatToolForPrompt).join('\n\n'),
+        ].join('\n');
+    const hasComputerStep = names.includes('computer_step');
+    const hasComputerList = names.includes('computer_list');
+    const hasComputerAct = names.includes('computer_act');
+    const hasComputerLaunch = names.includes('computer_launch');
+    const hasComputerExit = names.includes('computer_exit');
+    const hasComputerRegion = names.includes('computer_observe_region');
+    const hasAskUser = names.includes('ask_user');
     const askUserInstruction = hasAskUser
         ? 'When required information or a user choice is missing, call ask_user instead of asking in ordinary assistant text. Ask only the questions needed to continue.'
         : '';
@@ -78,7 +80,7 @@ export function buildAgentModeSystemPrompt(tools, {
             hasAskUser
                 ? 'Before using Google Chrome or Chromium, inspect its visible profile picker or profile menu when the user has not already named a profile. If multiple Chrome or Chromium profiles are available, call ask_user with their visible names and wait for the choice. Never guess, silently select, or switch a Chrome profile.'
                 : '',
-            hasComputerLaunch
+            hasComputerLaunch && hasComputerList
                 ? 'Before opening an app, call computer_list and reuse a suitable window if one is already present on the selected desktop. Otherwise call computer_launch with an installed application name or desktop ID, then call computer_list for its window ID. A background app uses a separate session; supported browsers launched through computer_launch use a separate profile.'
                 : '',
             hasComputerAct
@@ -105,24 +107,20 @@ export function buildAgentModeSystemPrompt(tools, {
         : '';
 
     return [
-        'Agent is enabled for this chat.',
-        'You may solve the user request normally, or request one available tool when a tool result would materially help.',
+        'Agent is enabled. Prefer facts supplied in the task over assumptions.',
+        'Use only available tools when needed. Never invent results. Check failures before continuing and respect permission denials.',
         nativeSearchInstruction,
-        'Do not invent tool results. Do not request a tool unless the tool is listed below.',
-        'Tools whose names start with mcp__ are configured MCP server tools exposed through Cusco. If the user asks to use an MCP server such as Context7 and a matching mcp__ tool is listed, use that tool instead of saying the MCP server is not configured.',
-        'Tools whose names start with mcp_server_ manage Cusco MCP connections directly. Use them instead of shell-editing mcp.json or installing a plugin when the user asks to configure, authorize, reconnect, inspect, or immediately call a new MCP server.',
-        'For MCP tools, pass JSON matching the listed input fields. Include every required or clearly relevant field from the input description.',
+        names.some(name => name.startsWith('mcp__'))
+            ? 'Use matching mcp__ tools for requested MCP services. Supply all required JSON fields.'
+            : '',
+        names.some(name => name.startsWith('mcp_server_'))
+            ? 'Manage MCP connections with the available mcp_server_ tools. Avoid editing mcp.json in the shell.'
+            : '',
         `You have at most ${maxIterations} tool-use iterations for this response.`,
         askUserInstruction,
         computerUseInstruction,
-        '',
-        ...toolProtocol,
-        '',
-        'After Cusco returns a tool result, continue reasoning from that result. If you have enough information, answer the user directly without a tool call.',
-        '',
-        'Available tools:',
-        toolList,
-    ].join('\n');
+        toolProtocol,
+    ].filter(Boolean).join('\n');
 }
 
 export function pruneComputerUseObservationImages(messages) {

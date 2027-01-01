@@ -13,6 +13,7 @@ import {
 import { getThinkingCapability, normalizeThinkingLevel } from './thinking.js';
 import { applyChatParameters } from '../modelCatalog/parameters.js';
 import { normalizeTokenUsage } from './usage.js';
+import { Utf8ChunkDecoder } from '../streamingText/utf8.js';
 
 const DISPLAY_STREAM_DELAY_MS = 10;
 const DEFAULT_REQUEST_TIMEOUT_SECONDS = 300;
@@ -255,7 +256,10 @@ function isSvgAttachment(attachment) {
     return name.endsWith('.svg');
 }
 
-function imageAttachments(message, { supportedMimeTypes = null } = {}) {
+function imageAttachments(message, { includeImages = true, supportedMimeTypes = null } = {}) {
+    if (!includeImages)
+        return [];
+
     return (message?.attachments ?? []).filter((attachment) => {
         if (attachment?.kind !== 'image')
             return false;
@@ -274,7 +278,7 @@ function imageAttachments(message, { supportedMimeTypes = null } = {}) {
 function encodedImageAttachment(attachment) {
     const [, contents] = GLib.file_get_contents(attachment.path);
     return {
-        name: String(attachment.name ?? GLib.path_get_basename(attachment.path)),
+        name: GLib.path_get_basename(String(attachment.name ?? '').trim() || attachment.path),
         mimeType: imageMimeTypeForAttachment(attachment),
         data: GLib.base64_encode(contents),
     };
@@ -282,6 +286,10 @@ function encodedImageAttachment(attachment) {
 
 function encodedImageAttachments(message, options = {}) {
     return imageAttachments(message, options).map(encodedImageAttachment);
+}
+
+function imageCaption(image) {
+    return `[Image filename ${JSON.stringify(image.name)}]`;
 }
 
 function imageDataUrl(image) {
@@ -295,7 +303,7 @@ function assistantHasProviderPayload(message, options = {}) {
     if (options.includeReasoning === true && messageReasoningContent(message))
         return true;
 
-    if (options.includeImages !== false && imageAttachments(message).length > 0)
+    if (imageAttachments(message, options).length > 0)
         return true;
 
     if (options.includeOpenAiResponseItems === true
@@ -414,11 +422,13 @@ function toolCallId(call, index = 0) {
     return String(call?.id ?? '').trim() || `cusco_tool_call_${index + 1}`;
 }
 
-function toolResultImageMessage(message, label) {
+function toolResultImageMessage(message) {
+    const label = message.toolName || 'tool';
+    const id = message.toolCallId ? ` (${message.toolCallId})` : '';
     return {
         ...message,
         role: 'user',
-        content: `Post-action screenshot returned by ${label}.`,
+        content: `Image output from ${label}${id}.`,
         toolCalls: [],
     };
 }
@@ -547,55 +557,8 @@ function readBytes(stream, cancellable) {
     });
 }
 
-function utf8SequenceLength(byte) {
-    if ((byte & 0x80) === 0)
-        return 1;
-
-    if ((byte & 0xE0) === 0xC0)
-        return 2;
-
-    if ((byte & 0xF0) === 0xE0)
-        return 3;
-
-    if ((byte & 0xF8) === 0xF0)
-        return 4;
-
-    return 1;
-}
-
-function completeUtf8PrefixLength(bytes) {
-    let sequenceStart = bytes.length - 1;
-    let continuationBytes = 0;
-
-    while (sequenceStart >= 0
-        && continuationBytes < 3
-        && (bytes[sequenceStart] & 0xC0) === 0x80) {
-        continuationBytes++;
-        sequenceStart--;
-    }
-
-    if (sequenceStart < 0)
-        return 0;
-
-    const availableBytes = bytes.length - sequenceStart;
-    return utf8SequenceLength(bytes[sequenceStart]) > availableBytes
-        ? sequenceStart
-        : bytes.length;
-}
-
-function combineByteChunks(prefix, suffix) {
-    if (prefix.length === 0)
-        return suffix;
-
-    const combined = new Uint8Array(prefix.length + suffix.length);
-    combined.set(prefix);
-    combined.set(suffix, prefix.length);
-    return combined;
-}
-
 async function* readResponseStream(stream, cancellable) {
-    const decoder = new TextDecoder();
-    let pendingBytes = new Uint8Array(0);
+    const decoder = new Utf8ChunkDecoder();
 
     for (;;) {
         const bytes = await readBytes(stream, cancellable);
@@ -603,16 +566,13 @@ async function* readResponseStream(stream, cancellable) {
         if (bytes.get_size() === 0)
             break;
 
-        const combined = combineByteChunks(pendingBytes, bytes.get_data());
-        const prefixLength = completeUtf8PrefixLength(combined);
-        const chunk = decoder.decode(combined.subarray(0, prefixLength));
-        pendingBytes = combined.slice(prefixLength);
+        const chunk = decoder.push(bytes.get_data());
 
         if (chunk)
             yield chunk;
     }
 
-    const finalChunk = pendingBytes.length > 0 ? decoder.decode(pendingBytes) : '';
+    const finalChunk = decoder.finish();
 
     if (finalChunk)
         yield finalChunk;
@@ -1097,10 +1057,11 @@ function joinTextParts(parts) {
 }
 
 function compactToolDescription(tool) {
+    const inputInSchema = !tool.inputSchema
+        || tool.inputSchema.properties?.input?.description === tool.inputDescription;
     const text = [
-        tool.label ? `Label: ${tool.label}` : '',
-        tool.description ?? '',
-        tool.inputDescription ? `Input: ${tool.inputDescription}` : '',
+        tool.description || tool.label,
+        tool.inputDescription && !inputInSchema ? `Input: ${tool.inputDescription}` : '',
     ].filter(Boolean).join('\n\n').trim();
 
     return text.length > MAX_NATIVE_TOOL_DESCRIPTION_CHARS
@@ -1114,9 +1075,7 @@ function fallbackToolParameters(tool) {
         properties: {
             input: {
                 type: 'string',
-                description: tool.inputDescription
-                    ? `Tool input. ${tool.inputDescription}`
-                    : 'Tool input as text or JSON.',
+                description: tool.inputDescription || 'Tool input as text or JSON.',
             },
         },
         required: [],
@@ -1399,22 +1358,8 @@ function parseToolArguments(argumentsText) {
     const text = rawArguments.trim();
 
     try {
-        const parsed = JSON.parse(text);
-        let input;
-
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            const keys = Object.keys(parsed);
-
-            if (keys.length === 1 && Object.hasOwn(parsed, 'input'))
-                input = String(parsed.input ?? '');
-            else
-                input = JSON.stringify(parsed);
-        } else {
-            input = String(parsed ?? '');
-        }
-
         return {
-            input,
+            input: toolInputFromValue(JSON.parse(text)),
             argumentsValid: true,
         };
     } catch (_error) {
@@ -1448,10 +1393,8 @@ function classifyNativeToolCallIntegrity(toolCalls, finishReason) {
 
 function toolInputFromValue(value) {
     if (value && typeof value === 'object' && !Array.isArray(value)) {
-        const keys = Object.keys(value);
-
-        if (keys.length === 1 && Object.hasOwn(value, 'input'))
-            return String(value.input ?? '');
+        if (Object.keys(value).length === 1 && typeof value.input === 'string')
+            return value.input;
 
         return JSON.stringify(value);
     }
@@ -1880,16 +1823,23 @@ function supportedImageMimeTypes(provider, model = null) {
     return new Set(values.map((value) => String(value).trim().toLowerCase()).filter(Boolean));
 }
 
+function imageOptionsForRequest(options) {
+    const provider = options.provider ?? options.config;
+    return {
+        includeImages: providerSupportsImageAttachments(provider, options.model),
+        supportedMimeTypes: supportedImageMimeTypes(provider, options.model),
+    };
+}
+
 export function openAiMessages(messages, options = {}) {
     const provider = options.provider ?? options.config;
     const model = options.model ?? null;
-    const includeImages = providerSupportsImageAttachments(provider, model);
-    const imageMimeTypes = supportedImageMimeTypes(provider, model);
+    const images = imageOptionsForRequest(options);
     const includeReasoning = (model?.supportsReasoningContentItems ?? provider?.supportsReasoningContentItems) === true;
     const output = [];
 
     for (const message of providerMessages(messages, {
-        includeImages, includeReasoning, includeOpenAiResponseItems: true, provider, model,
+        ...images, includeReasoning, includeOpenAiResponseItems: true, provider, model,
     })) {
         const responseItems = message.role === 'assistant'
             ? messageOpenAiResponseItems(message, { provider, model })
@@ -1940,13 +1890,10 @@ export function openAiMessages(messages, options = {}) {
                 output: messageContent(message),
             });
 
-            if (includeImages && imageAttachments(message, { supportedMimeTypes: imageMimeTypes }).length > 0) {
+            if (imageAttachments(message, images).length > 0) {
                 output.push({
                     role: 'user',
-                    content: openAiContent(
-                        toolResultImageMessage(message, message.toolName ?? 'computer tool'),
-                        { responses: true, includeImages, supportedImageMimeTypes: imageMimeTypes },
-                    ),
+                    content: openAiContent(toolResultImageMessage(message), { ...images, responses: true }),
                 });
             }
             continue;
@@ -1954,18 +1901,13 @@ export function openAiMessages(messages, options = {}) {
 
         if (message.role === 'assistant'
             && !messageContent(message)
-            && (!includeImages
-                || imageAttachments(message, { supportedMimeTypes: imageMimeTypes }).length === 0)) {
+            && imageAttachments(message, images).length === 0) {
             continue;
         }
 
         output.push({
             role: message.role === 'system' ? 'developer' : message.role,
-            content: openAiContent(message, {
-                responses: true,
-                includeImages,
-                supportedImageMimeTypes: imageMimeTypes,
-            }),
+            content: openAiContent(message, { ...images, responses: true }),
         });
     }
 
@@ -1973,13 +1915,16 @@ export function openAiMessages(messages, options = {}) {
 }
 
 export function openAiCompatibleMessages(messages, options = {}) {
-    const provider = options.provider ?? options.config;
-    const model = options.model ?? null;
-    const includeImages = providerSupportsImageAttachments(provider, model);
-    const imageMimeTypes = supportedImageMimeTypes(provider, model);
+    const images = imageOptionsForRequest(options);
     const output = [];
+    const pendingImages = [];
 
-    for (const message of providerMessages(messages, { includeImages })) {
+    for (const message of providerMessages(messages, images)) {
+        // Keep every tool response in a parallel batch together before adding
+        // user-role image parts, which carry the originating call ID.
+        if (message.role !== 'tool' && pendingImages.length)
+            output.push(...pendingImages.splice(0));
+
         const toolCalls = messageToolCalls(message);
 
         if (message.role === 'assistant' && toolCalls.length > 0) {
@@ -2006,13 +1951,10 @@ export function openAiCompatibleMessages(messages, options = {}) {
                 content: messageContent(message),
             });
 
-            if (includeImages && imageAttachments(message, { supportedMimeTypes: imageMimeTypes }).length > 0) {
-                output.push({
+            if (imageAttachments(message, images).length > 0) {
+                pendingImages.push({
                     role: 'user',
-                    content: openAiContent(
-                        toolResultImageMessage(message, message.toolName ?? 'computer tool'),
-                        { includeImages: true, supportedImageMimeTypes: imageMimeTypes },
-                    ),
+                    content: openAiContent(toolResultImageMessage(message), images),
                 });
             }
             continue;
@@ -2020,18 +1962,17 @@ export function openAiCompatibleMessages(messages, options = {}) {
 
         output.push({
             role: message.role,
-            content: openAiContent(message, {
-                includeImages,
-                supportedImageMimeTypes: imageMimeTypes,
-            }),
+            content: openAiContent(message, images),
         });
     }
 
+    output.push(...pendingImages);
     return output;
 }
 
-export function anthropicPayloadMessages(messages) {
-    const normalizedMessages = providerMessages(messages);
+export function anthropicPayloadMessages(messages, options = {}) {
+    const images = imageOptionsForRequest(options);
+    const normalizedMessages = providerMessages(messages, images);
     const system = normalizedMessages
         .filter((message) => message.role === 'system')
         .map(messageContent)
@@ -2067,22 +2008,24 @@ export function anthropicPayloadMessages(messages) {
                     content: [{
                         type: 'tool_result',
                         tool_use_id: String(message.toolCallId ?? '').trim() || 'cusco_tool_call_1',
-                        content: anthropicContent(message),
+                        content: anthropicContent(message, images),
                     }],
                 };
             }
 
             return {
                 role: message.role,
-                content: anthropicContent(message),
+                content: anthropicContent(message, images),
             };
         });
 
     return { system, messages: conversationMessages };
 }
 
-export function geminiPayload(messages) {
+export function geminiPayload(messages, options = {}) {
+    const images = imageOptionsForRequest(options);
     const normalizedMessages = providerMessages(messages, {
+        ...images,
         includeGeminiProviderParts: true,
     });
     const systemMessages = normalizedMessages
@@ -2100,7 +2043,7 @@ export function geminiPayload(messages) {
 
     for (const message of conversationMessages) {
         const role = message.role === 'assistant' ? 'model' : 'user';
-        const parts = geminiParts(message);
+        const parts = geminiParts(message, images);
 
         if (message.role === 'tool' && previousMessageWasTool)
             contents.at(-1).parts.push(...parts);
@@ -2119,11 +2062,7 @@ export function geminiPayload(messages) {
 }
 
 function openAiContent(message, options = {}) {
-    const images = options.includeImages === false
-        ? []
-        : encodedImageAttachments(message, {
-            supportedMimeTypes: options.supportedImageMimeTypes ?? null,
-        });
+    const images = encodedImageAttachments(message, options);
 
     if (images.length === 0)
         return messageContent(message);
@@ -2150,25 +2089,26 @@ function openAiContent(message, options = {}) {
                 },
             });
         }
+        parts.push({ type: textType, text: imageCaption(image) });
     }
 
     return parts;
 }
 
-function anthropicContent(message) {
-    const images = encodedImageAttachments(message);
+function anthropicContent(message, options) {
+    const images = encodedImageAttachments(message, options);
 
     if (images.length === 0)
         return messageContent(message);
 
-    const parts = images.map((image) => ({
+    const parts = images.flatMap((image) => [{
         type: 'image',
         source: {
             type: 'base64',
             media_type: image.mimeType,
             data: image.data,
         },
-    }));
+    }, { type: 'text', text: imageCaption(image) }]);
     const text = messageContent(message);
 
     if (text)
@@ -2177,7 +2117,7 @@ function anthropicContent(message) {
     return parts;
 }
 
-function geminiParts(message) {
+function geminiParts(message, options) {
     const providerParts = messageGeminiProviderParts(message);
 
     if (message.role === 'assistant' && providerParts.length > 0)
@@ -2197,21 +2137,9 @@ function geminiParts(message) {
                 ...(id ? { id } : {}),
             },
         });
-
-        for (const image of encodedImageAttachments(message)) {
-            parts.push({
-                inline_data: {
-                    mime_type: image.mimeType,
-                    data: image.data,
-                },
-            });
-        }
-
-        return parts;
-    }
-
-    if (text)
+    } else if (text) {
         parts.push({ text });
+    }
 
     for (const call of messageToolCalls(message)) {
         const id = String(call.id ?? '');
@@ -2230,13 +2158,14 @@ function geminiParts(message) {
         parts.push(part);
     }
 
-    for (const image of encodedImageAttachments(message)) {
+    for (const image of encodedImageAttachments(message, options)) {
         parts.push({
             inline_data: {
                 mime_type: image.mimeType,
                 data: image.data,
             },
         });
+        parts.push({ text: imageCaption(image) });
     }
 
     return parts.length > 0 ? parts : [{ text: '' }];
@@ -2474,6 +2403,7 @@ export function buildOpenAiCompatibleChatBody(messages, modelId, options = {}) {
 export function buildAnthropicMessagesBody(messages, modelId, options = {}) {
     const { system, messages: conversationMessages } = anthropicPayloadMessages(
         messagesWithLocalAttachmentPaths(messages, options.tools),
+        options,
     );
     const thinkingConfig = buildAnthropicThinkingConfig(
         options.provider ?? options.config,
@@ -2515,7 +2445,7 @@ export function buildAnthropicMessagesBody(messages, modelId, options = {}) {
 }
 
 export function buildGeminiGenerateContentBody(messages, options = {}) {
-    const payload = geminiPayload(messagesWithLocalAttachmentPaths(messages, options.tools));
+    const payload = geminiPayload(messagesWithLocalAttachmentPaths(messages, options.tools), options);
     const thinking = buildGeminiThinkingConfig(options.provider ?? options.config, options.model, options.thinkingLevel);
 
     payload.generationConfig = {

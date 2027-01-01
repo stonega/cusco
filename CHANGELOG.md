@@ -7,6 +7,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- Reduce repeated instructions in Agent Mode, accept common command and path arguments, and explain how to correct missing or conflicting inputs before approval.
+- Keep the start and end of long command and file results, collapse terminal progress updates, and show the command timeout.
+- Label images with their filenames and apply model image support and format limits consistently across providers.
+
+### Fixed
+
+- Show failed and timed-out Bash commands as failed. Preserve split UTF-8 characters and redact credentials split across command output reads.
+
 ## [0.5.59] - 2026-12-31
 
 ### Added

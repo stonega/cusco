@@ -818,7 +818,7 @@ const anthropicImageBody = buildAnthropicMessagesBody(imageMessages, 'claude-tes
 assertEqual(anthropicImageBody.messages[0].content[0].type, 'image', 'Anthropic image part');
 assertEqual(anthropicImageBody.messages[0].content[0].source.media_type, 'image/png', 'Anthropic image MIME type');
 assertEqual(anthropicImageBody.messages[0].content[0].source.data, imageData, 'Anthropic image data');
-assertEqual(anthropicImageBody.messages[0].content[1].type, 'text', 'Anthropic image prompt text part');
+assertEqual(anthropicImageBody.messages[0].content.at(-1).text, 'Describe this image', 'Anthropic image prompt text part');
 const anthropicSvgBody = buildAnthropicMessagesBody(svgImageMessages, 'claude-test');
 assertEqual(anthropicSvgBody.messages[0].content, 'Read this SVG', 'Anthropic SVG attachment is not sent as an image part');
 const anthropicToolBody = buildAnthropicMessagesBody(messages, 'claude-test', {
@@ -918,6 +918,47 @@ assertEqual(geminiNativeToolHistory.contents[1].parts[0].thoughtSignature, 'gemi
 assertEqual(geminiNativeToolHistory.contents[2].parts[0].functionResponse.name, 'computer_step', 'Gemini native function result history');
 assertEqual(geminiNativeToolHistory.contents[2].parts[0].functionResponse.id, 'call-computer-1', 'Gemini native function response ID history');
 assertEqual(geminiNativeToolHistory.contents[2].parts[1].inline_data.mime_type, 'image/png', 'Gemini native tool screenshot history');
+
+const multipleImages = [createMessage('user', 'Compare these images', {
+    attachments: [
+        ...imageMessages[0].attachments,
+        ...svgImageMessages[0].attachments,
+        { kind: 'image', path: imagePath, name: '/private/another.png' },
+    ],
+})];
+for (const [name, build] of [
+    ['Responses', (history, options) => buildOpenAiResponsesBody(history, 'test', options).input],
+    ['Chat', (history, options) => buildOpenAiCompatibleChatBody(history, 'test', options).messages],
+    ['Anthropic', (history, options) => buildAnthropicMessagesBody(history, 'test', options).messages],
+    ['Gemini', (history, options) => buildGeminiGenerateContentBody(history, options).contents],
+]) {
+    const parts = build(multipleImages)[0];
+    const ordered = (parts.content ?? parts.parts).filter(part => part.text !== 'Compare these images');
+    assertEqual(ordered.length, 4, `${name} only labels the two transmitted images`);
+    assertEqual(ordered[1].text, '[Image filename "tiny.png"]', `${name} first image label`);
+    assertEqual(ordered[3].text, '[Image filename "another.png"]', `${name} second image basename`);
+    assertEqual(JSON.stringify(build(nativeToolMessages)).includes('updated-window.png'), true,
+        `${name} tool result filename`);
+    for (const options of [
+        { model: { supportsImageAttachments: false } },
+        { provider: { supportsImageAttachments: false } },
+        { model: { supportedImageMimeTypes: ['image/jpeg'] } },
+    ]) {
+        const history = JSON.stringify(build([...multipleImages, ...nativeToolMessages], options));
+        assertEqual(history.includes(imageData) || history.includes('Image filename'), false,
+            `${name} omits unsupported images and their labels`);
+        assertEqual(history.includes('The window changed.'), true, `${name} retains textual tool feedback`);
+    }
+}
+const parallelImageHistory = openAiCompatibleMessages(parallelNativeToolMessages.map(message =>
+    message.role === 'tool'
+        ? { ...message, attachments: imageMessages[0].attachments }
+        : message));
+assertEqual(parallelImageHistory.map(message => message.role).join(','),
+    'user,assistant,tool,tool,user,user', 'Parallel Chat tool results stay together');
+assertEqual(parallelImageHistory[4].content[0].text.includes('call-observe'), true, 'First tool image call ID');
+assertEqual(parallelImageHistory[5].content[0].text.includes('call-list'), true, 'Second tool image call ID');
+
 const geminiParallelToolHistory = buildGeminiGenerateContentBody(parallelNativeToolMessages);
 assertEqual(geminiParallelToolHistory.contents.length, 3, 'Gemini parallel tool history content grouping');
 assertEqual(geminiParallelToolHistory.contents[1].parts.length, 2, 'Gemini parallel function call grouping');

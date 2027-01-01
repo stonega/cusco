@@ -12,7 +12,7 @@ import {
     createToolCallFromRequest,
     createToolCallFromResult,
 } from '../tools/display.js';
-import { formatToolResultForTranscript } from '../tools/tools.js';
+import { formatToolResultForTranscript, toolResultStatus } from '../tools/tools.js';
 
 function isGioError(error, code) {
     return typeof error?.matches === 'function' && error.matches(Gio.IOErrorEnum, code);
@@ -24,14 +24,6 @@ function isCancellableCancelled(cancellable) {
 
 function wasOperationCancelled(error, cancellable = null) {
     return isCancellableCancelled(cancellable) || isGioError(error, Gio.IOErrorEnum.CANCELLED);
-}
-
-function toolResultStatus(result) {
-    if (result?.cancelled)
-        return 'cancelled';
-    if (result?.failed)
-        return 'failed';
-    return 'completed';
 }
 
 export class RequestedToolRunner {

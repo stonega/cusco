@@ -117,6 +117,8 @@ export class HookCoordinator {
 
         if (canonicalHookToolName(request.name) === 'Bash') {
             input = { command: String(request.input ?? '') };
+            if (request.timeoutSeconds !== undefined)
+                input.timeoutSeconds = request.timeoutSeconds;
         } else {
             try {
                 const parsed = JSON.parse(String(request.input ?? ''));
@@ -149,6 +151,7 @@ export class HookCoordinator {
 
         return {
             ...this._tools.createRequest(request.name, input),
+            ...(request.timeoutSeconds !== undefined ? { timeoutSeconds: request.timeoutSeconds } : {}),
             hookToolUseId: request.hookToolUseId,
         };
     }

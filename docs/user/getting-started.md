@@ -27,6 +27,8 @@ Tools can be requested from the composer with `/search`, `/calc`, and `/data`. W
 
 Select any generated image, image attachment, tool result, or image artifact to open Cusco's native viewer. It supports zooming, cropping, rotation, flipping, and editable drawing, shape, arrow, and text annotations. Edited copies can be saved as PNG or added to the composer without sending immediately. See [Image Viewer and Editor](image-editor.md).
 
+Expand a Bash result to see the exit status, time limit and command output. The default limit is five minutes. Agent mode can request a shorter limit. Long command and file results show the beginning and end with a marker where text was omitted. Cusco saves no separate full log. If a section is missing, ask for a focused read of that section.
+
 In Agent mode, the model can pause its work with an `ask_user` request when it needs information or a choice. Cusco temporarily replaces the provider controls with one question and its suggested options while keeping a custom-answer input. Multiple questions are shown sequentially. Select an option or type an answer and press Enter; press Escape to return a `null` answer and let the agent continue. Any existing composer draft is restored afterward.
 
 Gemini Agent mode enables Google Search and URL Context as provider-managed tools. URL Context can read complete public URLs included in the prompt. Cusco displays provider-tool activity and appends returned sources to grounded answers.

@@ -10,8 +10,8 @@ Cusco already has the first useful pieces of an agent harness:
 
 - Conversation state in `src/chat/conversation.js`.
 - Provider abstraction in `src/providers/provider.js`.
-- Provider adapters in `src/providers/remoteProvider.js`.
-- Slash-command tools in `src/tools/tools.js`.
+- Provider adapters in `packages/providerRuntime/remoteProvider.js`.
+- Built-in tools and slash commands in `packages/toolRuntime/tools.js`.
 - Agent-to-user question tool contract in `src/tools/askUser.js`.
 - Provider-neutral Agent Mode prompt and tool-call parsing in `src/chat/agentMode.js`.
 - Central tool permission decisions in `src/tools/permissions.js`.
@@ -26,13 +26,26 @@ The core runtime path is:
 2. `_streamAssistantResponse()` injects visible memory context, loads selected skills as hidden provider context, builds provider messages, streams the selected provider, optionally falls back to another provider, then persists the assistant message.
 3. Provider classes normalize Cusco messages into each remote API format and reduce each provider's event stream into Cusco text, reasoning, usage, tool-call, and provider-context chunks.
 
-When `agentModeEnabled` is set on a conversation, Cusco adds an Agent Mode system prompt and lets the model request one existing tool at a time with a `<cusco_tool_call>` JSON tag. Cusco validates the request, applies permissions, appends visible tool audit rows, feeds the result back to the model, and repeats until the model returns final text or the iteration limit is reached.
+When `agentModeEnabled` is set, `src/chat/agentRuntime.js` processes native tool calls in batches. It checks batch integrity, validates requests, applies hooks and permissions, records the outcome, and returns each result under its original call ID. The legacy `<cusco_tool_call>` parser still handles one request at a time. The loop ends on a final answer, cancellation, an unrecoverable request, or the iteration limit.
 
 Current built-in tools are `calc`, `data`, `search`, `file_list`, `file_read`, and `bash`. Search, file access, and bash are approval-gated. File reads are size-limited, file listings are item-limited, bash has a timeout and bounded stdout/stderr, and sensitive home-directory paths such as SSH keys, GnuPG data, keyrings, and browser profiles are blocked.
 
 Cusco also registers the local `ask_user` Agent tool. It suspends the tool loop while the native composer collects up to five sequential answers, returns answers keyed by question ID, and treats Escape as a non-cancelling `null` response. The composer preserves its draft and hides normal provider, attachment, usage, and send-hint controls during the question session.
 
 Keep this path boring and explicit. Most agent features should attach around it, not replace it.
+
+## What the model sees
+
+The [Oppi trajectory analysis](https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har) suggests a useful test for each change. Replay a failed step and inspect the exact request and result the model would see next. Use synthetic fixtures so this work requires no collection of private conversations.
+
+| Step | Cusco behavior | Regression check |
+|---|---|---|
+| Advertise tools | Native requests carry tool schemas once. The system prompt adds guidance for available capabilities. The text protocol still needs its inline tool list. | `tests/agent-mode-smoke.js` checks the prompt together with the serialized request. |
+| Prepare an action | Each built-in requires `input`. Unambiguous aliases such as `cmd` and `file_path` resolve before hooks and approval. Conflicting fields return a correction to the same call ID. Slash commands, structured data and plugins keep their own input semantics. | `tests/agent-mode-smoke.js` exercises provider parsing, corrections and a hook rewrite. |
+| Inspect output | A nonzero Bash exit keeps its diagnostics and failure status. File text has a 60,000-character budget. Each Bash stream has 40,000. About a third goes to the beginning and two thirds to the end, including the final error. | `tests/tools-smoke.js` covers both streams, progress updates, split characters, redaction, cancellation and timeout. |
+| Associate images | Each supported image travels with its basename. When a tool image needs a separate user message, the message identifies its originating call. | `tests/remote-provider-adapters-smoke.js` checks multiple images, parallel calls and models that only accept text. |
+
+For desktop use, keep the existing process cleanup on timeout or cancellation. Agent commands may request a shorter limit within 1–300 seconds. Cusco keeps bounded results in the transcript and creates no extra full-output log. To investigate an omitted section, request a focused follow-up read through the same permission checks.
 
 ## Design Principles
 
@@ -49,9 +62,9 @@ Keep this path boring and explicit. Most agent features should attach around it,
 
 | Area | Current home | Development direction |
 |---|---|---|
-| Agent loop | `src/window.js` | Move orchestration toward a chat engine module when tool calling, retries, compaction, and background tasks grow beyond UI concerns. |
+| Agent loop | `src/chat/agentRuntime.js` | Keep provider exchanges, tool results and retries separate from GTK presentation. |
 | Providers | `src/providers/` | Keep the shared async iterator contract, protocol stream reducers, and provider/model capability metadata behind the provider interface. |
-| Tools | `src/tools/tools.js` | Replace slash-only parsing with provider-visible tool definitions when model tool calling is implemented. Keep slash commands as a deterministic user shortcut. |
+| Tools | `packages/toolRuntime/tools.js` | Keep input schemas, argument handling and results consistent across native calls and explicit slash commands. |
 | Permissions | `src/window.js`, `src/tools/tools.js` | Centralize permission policy before adding file, shell, browser, or MCP tools. Deny destructive actions by default; ask for external or risky actions. |
 | Skills | `src/skills/skills.js`, `src/workspace/workspace.js` | Keep progressive disclosure: list available skills, then inject selected SKILL.md content only when relevant or user-selected. |
 | Memory | `src/memory/memory.js` | Keep approval and audit behavior. Improve selection and extraction before adding autonomous memory writes. |
@@ -172,7 +185,7 @@ Compaction must preserve user instructions, current goal, decisions, pending tas
 - Merge built-in, plugin, and MCP tools into one Agent Mode tool pool.
 - Apply the same permission pipeline to external tools.
 - Track connection status and surface failures in settings and transcripts.
-- Future work: map this tool pool to provider-native tool-call APIs once provider capability metadata covers tool-call support.
+- Keep the active tool pool aligned with provider-native schemas as connections change.
 
 ### Stage 7: Multi-Agent Workflows
 

@@ -13,9 +13,11 @@ export const {
     readLocalTextFile,
     commandUsesSudo,
     normalizeBashTimeoutSeconds,
+    collapseTerminalProgress,
     redactSensitiveText,
     runBashCommand,
     parseToolRequest,
+    toolResultStatus,
     formatToolResultForTranscript,
     ToolManager,
 } = implementation;

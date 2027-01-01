@@ -2,6 +2,7 @@ import Gio from 'gi://Gio?version=2.0';
 import GLib from 'gi://GLib?version=2.0';
 import Soup from 'gi://Soup?version=3.0';
 import { createHostLauncher } from '../hostProcess/index.js';
+import { Utf8ChunkDecoder } from '../streamingText/utf8.js';
 
 import { normalizePermissionPolicy, TOOL_PERMISSION_ALLOW, TOOL_PERMISSION_ASK } from './permissions.js';
 
@@ -59,7 +60,7 @@ const BUILT_IN_TOOLS = {
     search: {
         name: 'search',
         label: 'Web Search',
-        description: 'Search the web and return cited results. Models with native search use their provider; other models use the configured DuckDuckGo, Exa Search, or DeepSeek Search fallback.',
+        description: 'Search the web and return cited results.',
         inputDescription: 'A concise web search query.',
         permissionPolicy: TOOL_PERMISSION_ASK,
         requiresPermission: true,
@@ -86,13 +87,85 @@ const BUILT_IN_TOOLS = {
     bash: {
         name: 'bash',
         label: 'Bash',
-        description: 'Run a shell command for up to five minutes with bounded, live output.',
+        description: 'Run a shell command with bounded live output. Timeout or cancellation stops the process group.',
         inputDescription: 'A shell command to execute through bash -lc.',
         permissionPolicy: TOOL_PERMISSION_ASK,
         requiresPermission: true,
         concurrencySafe: false,
     },
 };
+
+function builtInToolDefinition(tool) {
+    const properties = {
+        input: { type: 'string', description: tool.inputDescription },
+    };
+    if (tool.name === 'bash') {
+        properties.timeoutSeconds = {
+            type: 'integer',
+            minimum: 1,
+            maximum: MAX_BASH_TIMEOUT_SECONDS,
+            description: `Defaults to ${DEFAULT_BASH_TIMEOUT_SECONDS} seconds.`,
+        };
+    }
+
+    return {
+        ...tool,
+        inputSchema: { type: 'object', properties, required: ['input'], additionalProperties: false },
+    };
+}
+
+const AGENT_INPUT_ALIASES = {
+    bash: ['command', 'cmd'],
+    file_read: ['path', 'file_path'],
+    file_list: ['path', 'file_path', 'directory'],
+    calc: ['expression'],
+    search: ['query'],
+};
+
+// Resolve unambiguous model arguments before hooks and approvals see the request.
+// Slash commands and structured data remain literal.
+function builtInAgentArguments(tool, input) {
+    const invalidInput = () => userVisibleError(
+        `${tool.name} expects a non-empty string field "input". ${tool.inputDescription}`,
+    );
+    if (!input)
+        throw invalidInput();
+
+    const aliases = AGENT_INPUT_ALIASES[tool.name];
+    if (!aliases || !input.startsWith('{'))
+        return { input };
+
+    let args;
+    try {
+        args = JSON.parse(input);
+    } catch (_error) {
+        // A shell block or search text can also begin with a brace.
+        return { input };
+    }
+
+    const fields = Object.keys(args);
+    const values = fields.filter(key => key === 'input' || aliases.includes(key));
+    const timeouts = fields.filter(key => tool.name === 'bash' && ['timeout', 'timeoutSeconds'].includes(key));
+    if (values.length === 0)
+        throw invalidInput();
+    if (values.length > 1 || timeouts.length > 1 || values.length + timeouts.length !== fields.length) {
+        const optional = tool.name === 'bash' ? ' and optional "timeoutSeconds"' : '';
+        throw userVisibleError(`Conflicting or unexpected fields for ${tool.name}. Use only "input"${optional}.`);
+    }
+
+    const value = args[values[0]];
+    if (typeof value !== 'string' || !value.trim())
+        throw invalidInput();
+
+    if (!timeouts.length)
+        return { input: value.trim() };
+
+    const timeoutSeconds = args[timeouts[0]];
+    if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > MAX_BASH_TIMEOUT_SECONDS)
+        throw userVisibleError(`bash expects "timeoutSeconds" to be an integer from 1 to ${MAX_BASH_TIMEOUT_SECONDS}.`);
+
+    return { input: value.trim(), timeoutSeconds };
+}
 
 function userVisibleError(message) {
     const error = new Error(message);
@@ -128,19 +201,23 @@ function cancelledOperationError() {
     );
 }
 
-function truncateText(text, maxChars = MAX_TOOL_OUTPUT_CHARS) {
-    const source = String(text ?? '');
+function truncateText(source, maxChars = MAX_TOOL_OUTPUT_CHARS, prefix = null) {
+    const tail = redactSensitiveText(source);
+    if (prefix === null && tail.length <= maxChars)
+        return { text: tail, truncated: false };
 
-    if (source.length <= maxChars)
-        return {
-            text: source,
-            truncated: false,
-        };
+    const head = prefix === null ? tail : redactSensitiveText(prefix);
+    const marker = '\n\n[Output truncated in the middle.]\n\n';
+    const budget = maxChars - marker.length;
+    let headEnd = Math.floor(budget / 3);
+    let tailStart = Math.max(0, tail.length - (budget - headEnd));
+    // Keep complete Unicode code points at both cuts.
+    if (/[\uD800-\uDBFF]/.test(head[headEnd - 1]))
+        headEnd--;
+    if (/[\uDC00-\uDFFF]/.test(tail[tailStart]))
+        tailStart++;
 
-    return {
-        text: `${source.slice(0, maxChars)}\n\n[Output truncated after ${maxChars} characters.]`,
-        truncated: true,
-    };
+    return { text: head.slice(0, headEnd) + marker + tail.slice(tailStart), truncated: true };
 }
 
 function normalizeLocalPath(path) {
@@ -955,9 +1032,10 @@ async function refreshSudoTimestamp(password) {
     throw userVisibleError(detail ? `Sudo authentication failed: ${detail}` : 'Sudo authentication failed.');
 }
 
-function bashCancelledResult(command) {
+function bashCancelledResult(command, timeoutSeconds) {
     return {
-        command,
+        command: redactSensitiveText(command),
+        timeoutSeconds,
         exitStatus: 130,
         stdout: '',
         stderr: '',
@@ -967,6 +1045,7 @@ function bashCancelledResult(command) {
         cancelled: true,
         output: formatBashOutput({
             exitStatus: 130,
+            timeoutSeconds,
             cancelled: true,
         }),
     };
@@ -975,6 +1054,7 @@ function bashCancelledResult(command) {
 function formatBashOutput(result) {
     return [
         `exit status: ${result.exitStatus}`,
+        `timeout: ${result.timeoutSeconds}s${result.timedOut ? ' (timed out)' : ''}`,
         result.cancelled ? 'cancelled: true' : '',
         result.stdout ? `stdout:\n${result.stdout}` : '',
         result.stderr ? `stderr:\n${result.stderr}` : '',
@@ -988,37 +1068,44 @@ function formatBashTranscript(result) {
         redactSensitiveText(result.command),
         '```',
         `Exit status: ${result.exitStatus}${result.timedOut ? ' (timed out)' : ''}${result.cancelled ? ' (cancelled)' : ''}`,
+        result.timeoutSeconds ? `Timeout: ${result.timeoutSeconds}s` : '',
         result.stdout ? `\nstdout\n\`\`\`text\n${redactSensitiveText(result.stdout)}\n\`\`\`` : '',
         result.stderr ? `\nstderr\n\`\`\`text\n${redactSensitiveText(result.stderr)}\n\`\`\`` : '',
     ].filter(Boolean).join('\n');
 }
 
+// Terminal progress bars redraw the current line with CR. CRLF ends a line.
+export function collapseTerminalProgress(text) {
+    if (!text.includes('\r'))
+        return text;
+
+    return text.split('\n').map(line => {
+        const value = line.endsWith('\r') ? line.slice(0, -1) : line;
+        return value.slice(value.lastIndexOf('\r') + 1);
+    }).join('\n');
+}
+
 function createBoundedTextCollector(maxChars) {
     let text = '';
-    let truncated = false;
+    let prefix = null;
 
     return {
         append(chunk) {
-            const value = String(chunk ?? '');
-
-            if (!value)
+            text += chunk;
+            if (text.length <= 2 * maxChars)
                 return;
 
-            const available = Math.max(0, maxChars - text.length);
-
-            if (available > 0)
-                text += value.slice(0, available);
-
-            if (value.length > available)
-                truncated = true;
+            const pendingReturn = text.endsWith('\r');
+            text = collapseTerminalProgress(text) + (pendingReturn ? '\r' : '');
+            // Keep extra context around both cuts. Redact the retained windows
+            // once at EOF so a read boundary cannot split a credential in two.
+            if (text.length > 2 * maxChars) {
+                prefix ??= text.slice(0, maxChars);
+                text = text.slice(-maxChars);
+            }
         },
         result() {
-            return {
-                text: truncated
-                    ? `${text}\n\n[Output truncated after ${maxChars} characters.]`
-                    : text,
-                truncated,
-            };
+            return truncateText(collapseTerminalProgress(text), maxChars, prefix);
         },
     };
 }
@@ -1037,6 +1124,7 @@ function waitForSubprocess(subprocess) {
 
 function readTextPipe(stream, onChunk = null, cancellable = null) {
     const collector = createBoundedTextCollector(MAX_BASH_OUTPUT_CHARS);
+    const decoder = new Utf8ChunkDecoder();
 
     return new Promise((resolve, reject) => {
         const readNext = () => {
@@ -1046,11 +1134,12 @@ function readTextPipe(stream, onChunk = null, cancellable = null) {
                     const data = bytes.get_data();
 
                     if (!data || data.length === 0) {
+                        collector.append(decoder.finish());
                         resolve(collector.result());
                         return;
                     }
 
-                    const text = new TextDecoder().decode(data);
+                    const text = decoder.push(data);
                     collector.append(text);
                     onChunk?.(text);
                     readNext();
@@ -1085,13 +1174,16 @@ function createBashOutputNotifier(callback) {
     };
     let notifySourceId = 0;
 
-    const flush = () => {
+    const flush = (finished = false) => {
         notifySourceId = 0;
 
         for (const stream of ['stdout', 'stderr']) {
             const text = pending[stream];
-            pending[stream] = '';
-            notifyBashOutput(callback, stream, text);
+            // Wait for a line boundary before previewing a potential credential.
+            const end = finished ? text.length : Math.max(text.lastIndexOf('\n'), text.lastIndexOf('\r')) + 1;
+            pending[stream] = text.slice(end);
+            const preview = redactSensitiveText(text.slice(0, end));
+            notifyBashOutput(callback, stream, preview.slice(-BASH_OUTPUT_NOTIFY_MAX_CHARS));
         }
     };
 
@@ -1101,7 +1193,7 @@ function createBashOutputNotifier(callback) {
                 return;
 
             const combined = `${pending[stream] ?? ''}${text}`;
-            pending[stream] = combined.slice(-BASH_OUTPUT_NOTIFY_MAX_CHARS);
+            pending[stream] = combined.slice(-2 * BASH_OUTPUT_NOTIFY_MAX_CHARS);
 
             if (notifySourceId)
                 return;
@@ -1121,7 +1213,7 @@ function createBashOutputNotifier(callback) {
                 notifySourceId = 0;
             }
 
-            flush();
+            flush(true);
         },
     };
 }
@@ -1185,7 +1277,7 @@ export async function runBashCommand(command, options = {}) {
     const usesSudo = commandUsesSudo(normalizedCommand);
 
     if (cancelled)
-        return bashCancelledResult(normalizedCommand);
+        return bashCancelledResult(normalizedCommand, timeoutSeconds);
 
     if (usesSudo && await sudoNeedsPassword()) {
         if (typeof options.requestSudoPassword !== 'function')
@@ -1195,7 +1287,7 @@ export async function runBashCommand(command, options = {}) {
 
         if (externalCancellable?.is_cancelled?.()) {
             cancelled = true;
-            return bashCancelledResult(normalizedCommand);
+            return bashCancelledResult(normalizedCommand, timeoutSeconds);
         }
 
         if (!sudoPassword)
@@ -1240,10 +1332,10 @@ export async function runBashCommand(command, options = {}) {
     });
 
     const stdoutPromise = readTextPipe(subprocess.get_stdout_pipe(), (text) => {
-        outputNotifier.append('stdout', redactSensitiveText(text));
+        outputNotifier.append('stdout', text);
     }, pipeCancellable);
     const stderrPromise = readTextPipe(subprocess.get_stderr_pipe(), (text) => {
-        outputNotifier.append('stderr', redactSensitiveText(text));
+        outputNotifier.append('stderr', text);
     }, pipeCancellable);
 
     try {
@@ -1254,12 +1346,14 @@ export async function runBashCommand(command, options = {}) {
         ]);
         const exitStatus = subprocess.get_if_exited() ? subprocess.get_exit_status() : 124;
         const normalizedExitStatus = cancelled ? 130 : timedOut ? 124 : exitStatus;
-        const stdout = redactSensitiveText(stdoutResult.text);
-        const stderr = redactSensitiveText(stderrResult.text);
+        const stdout = stdoutResult.text;
+        const stderr = stderrResult.text;
 
         return {
             command: redactSensitiveText(normalizedCommand),
             exitStatus: normalizedExitStatus,
+            failed: !cancelled && normalizedExitStatus !== 0,
+            timeoutSeconds,
             stdout,
             stderr,
             stdoutTruncated: stdoutResult.truncated,
@@ -1268,6 +1362,8 @@ export async function runBashCommand(command, options = {}) {
             cancelled,
             output: formatBashOutput({
                 exitStatus: normalizedExitStatus,
+                timeoutSeconds,
+                timedOut,
                 stdout,
                 stderr,
                 cancelled,
@@ -1302,6 +1398,12 @@ export function parseToolRequest(text) {
         permissionPolicy: tool.permissionPolicy,
         label: tool.label,
     };
+}
+
+export function toolResultStatus(result) {
+    if (result?.cancelled)
+        return 'cancelled';
+    return result?.failed ? 'failed' : 'completed';
 }
 
 export function formatToolResultForTranscript(result) {
@@ -1395,7 +1497,7 @@ export class ToolManager {
 
     listTools() {
         return [
-            ...Object.values(BUILT_IN_TOOLS).map((tool) => ({ ...tool })),
+            ...Object.values(BUILT_IN_TOOLS).map(builtInToolDefinition),
             ...[...this._registeredTools.entries()].map(([name, tool]) => ({
                 name,
                 label: tool.label,
@@ -1413,7 +1515,7 @@ export class ToolManager {
         const normalizedName = String(name ?? '').trim();
 
         if (Object.hasOwn(BUILT_IN_TOOLS, normalizedName))
-            return { ...BUILT_IN_TOOLS[normalizedName] };
+            return builtInToolDefinition(BUILT_IN_TOOLS[normalizedName]);
 
         const registeredTool = this._registeredTools.get(normalizedName);
 
@@ -1432,15 +1534,19 @@ export class ToolManager {
         };
     }
 
-    createRequest(name, input) {
+    createRequest(name, input, { agentMode = false } = {}) {
         const tool = this.getTool(name);
 
         if (!tool)
             throw userVisibleError(`Unknown tool: ${name}`);
 
+        const text = String(input ?? '').trim();
+        const args = agentMode && Object.hasOwn(BUILT_IN_TOOLS, tool.name)
+            ? builtInAgentArguments(tool, text)
+            : { input: text };
         return {
             name: tool.name,
-            input: String(input ?? '').trim(),
+            ...args,
             requiresPermission: tool.requiresPermission,
             permissionPolicy: tool.permissionPolicy,
             label: tool.label,
@@ -1597,7 +1703,13 @@ export class ToolManager {
                 ...request,
                 ...(await this._runToolWithConcurrency(
                     BUILT_IN_TOOLS.bash,
-                    () => runBashCommand(request.input, options),
+                    () => runBashCommand(request.input, {
+                        ...options,
+                        timeoutSeconds: Math.min(
+                            normalizeBashTimeoutSeconds(options.timeoutSeconds),
+                            normalizeBashTimeoutSeconds(request.timeoutSeconds),
+                        ),
+                    }),
                     options,
                 )),
             };

@@ -13,6 +13,9 @@ import {
     pruneComputerUseObservationImages,
 } from '../src/chat/agentMode.js';
 import { attachAssistantActivityToAssistant } from '../src/tools/display.js';
+import { AgentRuntime } from '../src/chat/agentRuntime.js';
+import { buildOpenAiResponsesBody, extractOpenAiToolCalls } from '../src/providers/remoteProvider.js';
+import { HookCoordinator } from '../src/hooks/coordinator.js';
 import { MessagePresenter } from '../src/chat/messagePresenter.js';
 import { CuscoWindow } from '../src/window.js';
 import { createToolPermissionDecision, TOOL_PERMISSION_DENY } from '../src/tools/permissions.js';
@@ -225,9 +228,35 @@ if (DEFAULT_AGENT_MAX_ITERATIONS < 100
 if (!prompt.includes('Agent is enabled')
     || !prompt.includes('calc')
     || !prompt.includes('<cusco_tool_call>')
-    || !prompt.includes('mcp__')
-    || !prompt.includes('MCP server tools exposed through Cusco')) {
+    || !prompt.includes(tools.getTool('calc').inputDescription)
+    || prompt.includes('mcp__')
+    || prompt.includes('mcp_server_')) {
     throw new Error('Agent Mode prompt did not describe the tool protocol');
+}
+
+const nativePrompt = buildAgentModeSystemPrompt(tools.listTools(), { nativeToolCalling: true });
+const nativeBody = buildOpenAiResponsesBody([{ role: 'system', content: nativePrompt }], 'test', {
+    tools: tools.listTools(),
+});
+if (nativePrompt.includes('Available tools:') || nativePrompt.includes('ask_user')
+    || nativePrompt.includes('mcp__') || nativePrompt.includes('mcp_server_')
+    || !nativePrompt.includes('facts supplied in the task')) {
+    throw new Error('Native mode repeated tool definitions or advertised unavailable tools');
+}
+for (const tool of tools.listTools()) {
+    const definition = nativeBody.tools.find(item => item.name === tool.name);
+    if (!definition?.parameters.required.includes('input')
+        || definition.parameters.properties.input.description !== tool.inputDescription
+        || definition.description.includes(tool.inputDescription)
+        || nativePrompt.includes(tool.description)) {
+        throw new Error(`Expected one input contract for ${tool.name}`);
+    }
+}
+const mcpPrompt = buildAgentModeSystemPrompt([{ name: 'mcp__server__read' }], { nativeToolCalling: true });
+const managementPrompt = buildAgentModeSystemPrompt([{ name: 'mcp_server_status' }], { nativeToolCalling: true });
+if (!mcpPrompt.includes('mcp__') || mcpPrompt.includes('mcp_server_')
+    || !managementPrompt.includes('mcp_server_') || managementPrompt.includes('mcp__')) {
+    throw new Error('MCP instructions must follow the tools actually registered');
 }
 
 if (!nativeSearchPrompt.includes('Provider-managed tools are enabled: google_search, url_context')
@@ -368,6 +397,51 @@ const calcResult = await tools.runRequest(calcRequest);
 
 if (calcResult.output !== '20')
     throw new Error(`Agent Mode calculator request returned ${calcResult.output}`);
+
+const agent = new AgentRuntime({
+    tools,
+    conversations: { appendMessage() {} },
+    addMessageIfActiveConversation() {},
+});
+const feedback = [];
+function agentRequest(name, args) {
+    const [call] = extractOpenAiToolCalls({
+        output: [{ type: 'function_call', name, call_id: 'test-call', arguments: JSON.stringify(args) }],
+    });
+    return agent._createAgentToolRequest(call, '', { id: 'agent-test' }, feedback, call);
+}
+const bash = agentRequest('bash', { cmd: 'echo hi', timeout: 4 });
+if (bash.input !== 'echo hi' || bash.timeoutSeconds !== 4 || !bash.requiresPermission
+    || agentRequest('file_read', { file_path: '~/test' }).input !== '~/test'
+    || agentRequest('file_list', { path: '/tmp' }).input !== '/tmp'
+    || agentRequest('search', { query: 'gnome' }).input !== 'gnome'
+    || agentRequest('calc', { expression: '1+2' }).input !== '1+2'
+    || agentRequest('data', { cmd: 'echo hi' }).input !== '{"cmd":"echo hi"}'
+    || tools.parseRequest('/bash {"cmd":"echo hi"}').input !== '{"cmd":"echo hi"}') {
+    throw new Error('Agent argument aliases changed approvals, slash commands or structured data');
+}
+for (const [name, args, expected] of [
+    ['bash', {}, '"input"'],
+    ['bash', { input: { cmd: 'echo hi' } }, '"input"'],
+    ['bash', { cmd: 'a', command: 'b' }, '"input"'],
+    ['bash', { input: 'echo hi', timeoutSeconds: 301 }, '"timeoutSeconds"'],
+    ['file_read', { path: null }, '"input"'],
+    ['file_list', { other: '/' }, '"input"'],
+]) {
+    if (agentRequest(name, args) !== null || feedback.at(-1)?.toolCallId !== 'test-call'
+        || !feedback.at(-1).content.includes(expected)) {
+        throw new Error(`Invalid ${name} arguments did not produce actionable tool feedback`);
+    }
+}
+
+const coordinator = new HookCoordinator({ tools });
+const hookInput = coordinator._hookToolInput(bash);
+const rewritten = coordinator._requestWithHookInput(bash, { command: 'echo approved' });
+if (hookInput.command !== 'echo hi' || hookInput.timeoutSeconds !== 4
+    || rewritten.timeoutSeconds !== 4 || rewritten.input !== 'echo approved'
+    || !createToolPermissionDecision(rewritten).requiresUserApproval) {
+    throw new Error('Hook rewrite lost the actual command, time limit or approval gate');
+}
 
 const searchRequest = tools.createRequest('search', 'GNOME AI chat app');
 const searchDecision = createToolPermissionDecision(searchRequest);

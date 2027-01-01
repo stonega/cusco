@@ -1,5 +1,5 @@
 import { normalizeArtifacts } from '../chat/artifacts.js';
-import { redactSensitiveText } from './tools.js';
+import { collapseTerminalProgress, redactSensitiveText, toolResultStatus } from './tools.js';
 
 const TOOL_DISPLAY_PRESETS = {
     read_latest_email: {
@@ -233,7 +233,9 @@ function detailForTool(name, toolCall) {
     if (name === 'bash') {
         if (toolCall?.exitStatus !== undefined && toolCall?.exitStatus !== null) {
             const suffixes = [
-                toolCall.timedOut ? 'timed out' : '',
+                toolCall.timedOut
+                    ? (toolCall.timeoutSeconds ? `timed out after ${toolCall.timeoutSeconds}s` : 'timed out')
+                    : '',
                 toolCall.cancelled ? 'cancelled' : '',
             ].filter(Boolean);
 
@@ -265,7 +267,7 @@ function detailForTool(name, toolCall) {
 
 export function latestOutputLines(text, maxLines = TOOL_OUTPUT_PREVIEW_MAX_LINES) {
     const lineLimit = Math.max(1, Math.round(maxLines));
-    const lines = String(text ?? '').replace(/\r/g, '').split('\n');
+    const lines = collapseTerminalProgress(String(text ?? '')).split('\n');
     return lines.slice(-lineLimit).join('\n');
 }
 
@@ -389,7 +391,7 @@ export function createToolCallFromRequest(request, options = {}) {
 }
 
 export function createToolCallFromResult(result, options = {}) {
-    const status = normalizeStatus(options.status ?? (result?.cancelled ? 'cancelled' : 'completed'));
+    const status = normalizeStatus(options.status ?? toolResultStatus(result));
     const base = createToolCallFromRequest(result, {
         status,
         agentMode: options.agentMode,
@@ -410,6 +412,7 @@ export function createToolCallFromResult(result, options = {}) {
         stdoutTruncated: Boolean(result?.stdoutTruncated),
         stderrTruncated: Boolean(result?.stderrTruncated),
         exitStatus: result?.exitStatus ?? null,
+        timeoutSeconds: result?.timeoutSeconds ?? null,
         timedOut: Boolean(result?.timedOut),
         cancelled: Boolean(result?.cancelled),
         size: result?.size ?? null,
