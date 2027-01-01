@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Review and edit long-term memory suggestions from the current agent or from local Chinese and English rules. Turning off Memory for a chat also turns off suggestions.
+
 ### Changed
 
 - Reduce repeated instructions in Agent Mode, accept common command and path arguments, and explain how to correct missing or conflicting inputs before approval.

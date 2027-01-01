@@ -110,6 +110,9 @@ export function buildAgentModeSystemPrompt(tools, {
         'Agent is enabled. Prefer facts supplied in the task over assumptions.',
         'Use only available tools when needed. Never invent results. Check failures before continuing and respect permission denials.',
         nativeSearchInstruction,
+        names.includes('propose_memory')
+            ? 'Use propose_memory at most once when the user shares a lasting personal detail worth remembering across chats. Only report a save after confirmation.'
+            : '',
         names.some(name => name.startsWith('mcp__'))
             ? 'Use matching mcp__ tools for requested MCP services. Supply all required JSON fields.'
             : '',

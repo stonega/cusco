@@ -139,6 +139,7 @@ provider_sources = files(
 
 memory_sources = files(
   'memory/memory.js',
+  'memory/proposals.js',
 )
 
 mcp_sources = files(

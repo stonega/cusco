@@ -78,7 +78,8 @@ import { EDITOR_MAX_HEIGHT, EDITOR_MIN_HEIGHT } from './composer/widgets.js';
 import { createComputerUseTools } from './computerUse/tools.js';
 import { HookCoordinator } from './hooks/coordinator.js';
 import { HookManager } from './hooks/manager.js';
-import { MemoryManager } from './memory/memory.js';
+import { isLongTermCandidate, MemoryManager } from './memory/memory.js';
+import { MemoryProposals } from './memory/proposals.js';
 import { McpManager } from './mcp/manager.js';
 import { ProviderConfigStore } from './providers/config.js';
 import { getDefaultCatalogService } from './providers/catalog.js';
@@ -929,6 +930,12 @@ class CuscoWindow extends Adw.ApplicationWindow {
         this._tools.registerTool(createAskUserTool(
             (questions, options) => this._requestAgentQuestions(questions, options),
         ));
+        this._memoryProposals = new MemoryProposals({
+            memories: this._memories,
+            conversations: this._conversations,
+            review: (proposal, cancellable) => this._reviewMemoryProposal(proposal, cancellable),
+        });
+        this._tools.registerTool(this._memoryProposals.createTool());
         for (const tool of createMcpManagementTools(this._mcp, this._tools))
             this._tools.registerTool(tool);
         for (const tool of createArtifactTools(this._artifacts, {
@@ -2766,36 +2773,56 @@ class CuscoWindow extends Adw.ApplicationWindow {
         );
     }
 
-    _promptMemoryProposal(message, conversation) {
-        const proposal = this._memories.createProposalFromMessage(message, conversation);
+    async _promptMemoryProposal(message, conversation, cancellable) {
+        try {
+            await this._memoryProposals.suggest(message, conversation, cancellable);
+        } catch (error) {
+            logError(error, 'Failed to save memory');
+            this._showToast('Could not save memory');
+        }
+    }
 
-        if (!proposal)
-            return;
-
-        const label = new Gtk.Label({
-            label: `${proposal.content}\n\n${proposal.reason}`,
-            wrap: true,
-            selectable: true,
-            xalign: 0,
+    _reviewMemoryProposal(proposal, cancellable) {
+        const editor = new Gtk.TextView({
+            wrap_mode: Gtk.WrapMode.WORD_CHAR,
+            accepts_tab: false,
+            top_margin: 10,
+            bottom_margin: 10,
+            left_margin: 12,
+            right_margin: 12,
         });
+        const buffer = editor.get_buffer();
+        buffer.set_text(proposal.content, -1);
+        const description = proposal.reason + ' You can edit it before saving.';
         const dialog = new Adw.AlertDialog({
-            heading: 'Save Memory?',
+            heading: 'Save Long-Term Memory?',
+            body: description,
         });
-        dialog.set_extra_child(label);
+        dialog.set_extra_child(new Gtk.ScrolledWindow({
+            child: editor,
+            has_frame: true,
+            min_content_height: 76,
+            max_content_height: 180,
+            propagate_natural_height: true,
+        }));
         dialog.add_response('dismiss', 'Dismiss');
         dialog.add_response('save', 'Save');
-        dialog.set_default_response('save');
+        dialog.set_default_response('dismiss');
         dialog.set_close_response('dismiss');
         dialog.set_response_appearance('save', Adw.ResponseAppearance.SUGGESTED);
-        dialog.choose(this, null, (_dialog, result) => {
-            if (dialog.choose_finish(result) !== 'save')
-                return;
-
-            try {
-                this._memories.addMemory(proposal);
-            } catch (error) {
-                logError(error, 'Failed to save memory');
-            }
+        buffer.connect('changed', () => {
+            const valid = isLongTermCandidate(buffer.text.trim());
+            dialog.set_response_enabled('save', valid);
+            dialog.set_body(valid ? description : 'Enter one short, lasting detail. Leave out questions, temporary tasks and credentials.');
+        });
+        return new Promise((resolve, reject) => {
+            dialog.choose(this, cancellable, (_dialog, result) => {
+                try {
+                    resolve(dialog.choose_finish(result) === 'save' ? buffer.text.trim() : null);
+                } catch (error) {
+                    reject(error);
+                }
+            });
         });
     }
 

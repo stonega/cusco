@@ -13,6 +13,7 @@ import {
     pruneComputerUseObservationImages,
 } from './agentMode.js';
 import { isComputerUseError } from '../computerUse/protocol.js';
+import { toolsForConversation } from '../memory/proposals.js';
 import { createMessage } from '../providers/provider.js';
 import { formatToolResultForTranscript, toolResultStatus } from '../tools/tools.js';
 
@@ -237,7 +238,7 @@ export class AgentRuntime {
                     },
                     {
                         returnState: true,
-                        tools: this._tools.listTools(),
+                        tools: toolsForConversation(this._tools.listTools(), conversation),
                     },
                 );
             } finally {

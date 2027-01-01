@@ -78,6 +78,7 @@ gjs -m tests/composer-readline-smoke.js
 gjs -m tests/hooks-smoke.js
 gjs -m tests/hooks-settings-smoke.js
 gjs -m tests/memory-smoke.js
+gjs -m tests/memory-proposals-smoke.js
 gjs -m tests/image-generation-smoke.js
 gjs -m tests/image-editor-smoke.js
 gjs -m tests/image-editor-window-smoke.js

@@ -158,7 +158,7 @@ export class TurnSubmission {
 
             this._conversations.appendMessage(conversation.id, userMessage, { persist: 'async' });
             this._addMessageIfActiveConversation(conversation.id, userMessage);
-            this._promptMemoryProposal(userMessage, conversation);
+            this._promptMemoryProposal(userMessage, conversation, runtime?.cancellable);
             messages.push(userMessage);
         }
 
@@ -473,7 +473,7 @@ export class TurnSubmission {
                 showPreparedAssistant();
             }
 
-            this._promptMemoryProposal(userMessage, conversation);
+            this._promptMemoryProposal(userMessage, conversation, cancellable);
 
             const toolStatus = await this._runRequestedTool(text, conversation.id, cancellable);
             this._refreshConversationList();

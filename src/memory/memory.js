@@ -3,30 +3,61 @@ import GLib from 'gi://GLib?version=2.0';
 const MEMORY_PROPOSAL_PATTERNS = [
     {
         reason: 'The message explicitly asks Cusco to remember this.',
-        pattern: /\bremember(?: that)?\s+(.+?)(?:[.!?]+)?$/i,
+        pattern: /^(?:please\s+)?remember(?: that)?[,:]?\s+(?!to\b)(.+?)[.!]*$/i,
         format: (match) => match[1],
     },
     {
         reason: 'The message appears to share the user name.',
-        pattern: /\bmy name is\s+([^.!?]+)(?:[.!?]+)?$/i,
+        pattern: /^my name is\s+([^.!?]+)[.!]*$/i,
         format: (match) => `The user's name is ${match[1].trim()}.`,
     },
     {
         reason: 'The message appears to share a preference.',
-        pattern: /\bi prefer\s+([^.!?]+)(?:[.!?]+)?$/i,
+        pattern: /^i prefer\s+([^.!?]+)[.!]*$/i,
         format: (match) => `The user prefers ${match[1].trim()}.`,
     },
     {
         reason: 'The message appears to share something the user likes.',
-        pattern: /\bi like\s+([^.!?]+)(?:[.!?]+)?$/i,
+        pattern: /^i like\s+([^.!?]+)[.!]*$/i,
         format: (match) => `The user likes ${match[1].trim()}.`,
     },
     {
         reason: 'The message appears to share work context.',
-        pattern: /\bi work (?:at|for|with)\s+([^.!?]+)(?:[.!?]+)?$/i,
+        pattern: /^i work (?:at|for|with)\s+([^.!?]+)[.!]*$/i,
         format: (match) => `The user works with ${match[1].trim()}.`,
     },
+    {
+        reason: 'You asked Cusco to remember this.',
+        pattern: /^(?:请|請)?(?:帮我|幫我)?(?:记住|記住)[，,:：\s]*(.+?)[。！!]*$/,
+        format: (match) => match[1],
+    },
+    {
+        reason: 'This looks like a lasting preference or personal detail.',
+        pattern: /^((?:我叫(?!了|你|他|她)|我的名字是|我(?:一直|平时|平時|通常)?(?:都)?(?:更?喜欢|更?喜歡|习惯|習慣|偏好)|我(?:一直|平时|平時|通常)(?:都)?(?:在用|使用|用)|以后请|以後請)[^。！？!?]+)[。！!]*$/,
+        format: (match) => match[1],
+    },
 ];
+
+export const MAX_PROPOSAL_LENGTH = 320;
+
+const TEMPORARY = /\b(?:today|tonight|tomorrow|(?:this|next) (?:time|week|month|task)|for now|currently|temporarily|remember to)\b|今天|今晚|明天|最近|这次|這次|这周|這週|下周|下週|刚才|剛才|暂时|暫時|临时|臨時|正在|目前/i;
+const CREDENTIAL = /\b(?:password|passphrase|api[ _-]?key|access[ _-]?token|private key|secret|bearer)\b|密码|密碼|密钥|金鑰|私钥|私鑰|验证码|驗證碼|sk-[a-z0-9_-]{16,}/i;
+const OPT_OUT = /\b(?:do not|don['’]t|never)\s+(?:remember|save|store)\b|(?:不要|别|別|不用|不必)(?:再)?(?:记|記|保存|存储|儲存)/i;
+
+export function isLongTermCandidate(content) {
+    return Boolean(content) && content.length <= MAX_PROPOSAL_LENGTH
+        && /[\p{L}\p{N}]/u.test(content) && !/[\r\n?？]/.test(content) && !CREDENTIAL.test(content)
+        && !TEMPORARY.test(content) && !OPT_OUT.test(content);
+}
+
+function isUserExcerpt(content, excerpt) {
+    // Keep the surrounding sentence for checks. An excerpt alone can lose
+    // qualifiers like "for now" or come from a quoted example.
+    return content.split(/[\n。！？!?]|[.]\s+/).some(sentence =>
+        sentence.includes(excerpt.replace(/[。.!！]+$/, ''))
+        && !TEMPORARY.test(sentence)
+        && !/^\s*>|["“”「」]/.test(sentence));
+}
 
 function now() {
     return new Date().toISOString();
@@ -100,32 +131,51 @@ export class MemoryManager {
         return [...this._usageLog];
     }
 
-    createProposalFromMessage(message, conversation) {
-        const content = String(message?.content ?? '').trim();
-
-        if (!content)
+    createProposalFromMessage(message, conversation, excerpt = null) {
+        if (conversation?.memoryEnabled === false || message?.role !== 'user')
             return null;
 
-        for (const proposalPattern of MEMORY_PROPOSAL_PATTERNS) {
-            const match = content.match(proposalPattern.pattern);
+        // Attachments and provider-added context are not the user's own words.
+        const content = String(message.metadata?.composerText ?? message.content ?? '').trim();
+        if (!content || content.startsWith('/') || OPT_OUT.test(content) || CREDENTIAL.test(content))
+            return null;
 
-            if (!match)
-                continue;
-
-            const proposedContent = proposalPattern.format(match).replace(/\s+/g, ' ').trim();
-
-            if (!proposedContent || this._hasSimilarMemory(proposedContent))
+        const propose = (text, reason) => {
+            const proposedContent = text.trim().replace(/[ \t]+/g, ' ');
+            if (!isLongTermCandidate(proposedContent) || this._hasSimilarMemory(proposedContent))
                 return null;
-
             return {
                 content: proposedContent,
-                reason: proposalPattern.reason,
+                reason,
                 sourceConversationId: conversation?.id ?? '',
                 sourceMessageId: message?.id ?? '',
             };
+        };
+
+        if (excerpt !== null) {
+            if (typeof excerpt !== 'string' || !content.includes(excerpt) || !isUserExcerpt(content, excerpt))
+                return null;
+            return propose(excerpt, 'The assistant suggested remembering this excerpt from your message.');
+        }
+
+        if (!isLongTermCandidate(content))
+            return null;
+        for (const { pattern, format, reason } of MEMORY_PROPOSAL_PATTERNS) {
+            const match = content.match(pattern);
+            if (match)
+                return propose(format(match), reason);
         }
 
         return null;
+    }
+
+    saveProposal(proposal) {
+        // The user may have edited the suggestion or disabled an identical
+        // memory while reviewing it. Never re-enable it implicitly.
+        if (!isLongTermCandidate(proposal.content) || this._hasSimilarMemory(proposal.content))
+            return false;
+        this.addMemory(proposal);
+        return true;
     }
 
     addMemory(memory) {
@@ -146,7 +196,10 @@ export class MemoryManager {
         }
 
         this._memories.unshift(normalized);
-        this._persist();
+        if (!this._persist()) {
+            this._memories.shift();
+            throw new Error('Could not save the memory to local storage.');
+        }
         return normalized;
     }
 
@@ -306,8 +359,9 @@ export class MemoryManager {
     }
 
     _hasSimilarMemory(content) {
-        const normalizedContent = searchableText(content);
-        return this._memories.some((memory) => searchableText(memory.content) === normalizedContent);
+        const key = text => searchableText(text).normalize('NFC').trim().replace(/\s+/g, ' ').replace(/[.!。！]+$/, '');
+        const normalizedContent = key(content);
+        return this._memories.some(memory => key(memory.content) === normalizedContent);
     }
 
     _loadStoredMemories() {
@@ -324,15 +378,17 @@ export class MemoryManager {
 
     _persist() {
         if (!this._store)
-            return;
+            return true;
 
         try {
             this._store.save({
                 memories: this._memories,
                 usageLog: this._usageLog,
             });
+            return true;
         } catch (error) {
             logError(error, 'Failed to save local memory database');
+            return false;
         }
     }
 }

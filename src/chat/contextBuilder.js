@@ -7,6 +7,7 @@ import {
 } from './compaction.js';
 import { buildAgentModeSystemPrompt } from './agentMode.js';
 import { normalizeComposerReferences } from '../composer/presentation.js';
+import { toolsForConversation } from '../memory/proposals.js';
 import { createMessage } from '../providers/provider.js';
 import { buildSkillContext } from '../skills/skills.js';
 
@@ -216,9 +217,10 @@ export class ConversationContextBuilder {
                 conversation.providerId,
                 conversation.modelId,
             );
+            const availableTools = toolsForConversation(this._tools.listTools(), conversation);
             const cuscoTools = nativeSearchTools.length > 0
-                ? this._tools.listTools().filter((tool) => tool.name !== 'search')
-                : this._tools.listTools();
+                ? availableTools.filter((tool) => tool.name !== 'search')
+                : availableTools;
 
             systemMessages.push({
                 role: 'system',
